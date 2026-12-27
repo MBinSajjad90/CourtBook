@@ -41,13 +41,13 @@ jobs:
         working-directory: court_book_app
         run: flutter test
 
-      - name: Build release Android APK
+      - name: Build split release Android APKs (smaller download ~7-8 MB)
         working-directory: court_book_app
-        run: flutter build apk --release
+        run: flutter build apk --release --split-per-abi
 
-      - name: Upload CourtBook Android APK
+      - name: Upload CourtBook ARM64 APK (Pixel 7a & Modern Android)
         uses: actions/upload-artifact@v4
         with:
-          name: CourtBook-Android-APK
-          path: court_book_app/build/app/outputs/flutter-apk/app-release.apk
+          name: CourtBook-ARM64-APK
+          path: court_book_app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           retention-days: 30

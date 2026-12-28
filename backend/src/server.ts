@@ -4,6 +4,7 @@ import express from 'express';
 import http from 'http';
 import jwt from 'jsonwebtoken';
 import { Server as SocketIOServer } from 'socket.io';
+import { getDbHealth } from './db/pg';
 import { AuthPayload, JWT_SECRET } from './middleware/auth';
 import { adminRouter } from './routes/admin.routes';
 import { authRouter } from './routes/auth.routes';
@@ -39,12 +40,13 @@ export function createApp() {
   app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
   app.use(express.json({ limit: '5mb' }));
 
-  app.get('/health', (_req, res) => {
+  app.get('/health', async (_req, res) => {
+    const db = await getDbHealth();
     res.json({
       service: 'CourtBook API',
       tagline: 'Find your court, Book your game',
       status: 'ok',
-      mode: process.env.DATABASE_URL ? 'postgresql' : 'in-memory-dev',
+      database: db,
     });
   });
 

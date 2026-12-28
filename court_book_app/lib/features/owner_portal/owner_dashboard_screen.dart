@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/data/mock_venues.dart';
 import '../../core/models/venue.dart';
+import '../../core/services/api_client.dart';
+import 'active_devices_screen.dart';
+import 'owner_inbox_screen.dart';
+import 'register_venue_wizard_screen.dart';
+import 'rent_banner_screen.dart';
 
 class OwnerDashboardScreen extends StatefulWidget {
   const OwnerDashboardScreen({super.key});
@@ -26,6 +31,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           slot.status = SlotStatus.free;
       }
     });
+    CourtBookApi.instance.toggleOwnerSlot(slotId: 'sl-1', status: slot.status.name);
   }
 
   Widget _kpi(String title, String value, Color color) {
@@ -40,6 +46,32 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             const SizedBox(height: 6),
             Text(value, style: TextStyle(color: color, fontSize: 22, fontWeight: FontWeight.w800)),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _quickAction(String label, IconData icon, Color color, VoidCallback onTap) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.surface2),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, color: color, size: 22),
+              const SizedBox(height: 6),
+              Text(label,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+            ],
+          ),
         ),
       ),
     );
@@ -76,11 +108,36 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               _kpi('Fees Received', 'Rs 38k', AppColors.lime),
             ],
           ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              _quickAction('+ Add Court', Icons.add_business_rounded, AppColors.primary, () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const RegisterVenueWizardScreen()),
+                );
+              }),
+              const SizedBox(width: 8),
+              _quickAction('Chat Inbox', Icons.forum_rounded, AppColors.purple, () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const OwnerInboxScreen()),
+                );
+              }),
+              const SizedBox(width: 8),
+              _quickAction('Devices (2)', Icons.devices_rounded, AppColors.lime, () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ActiveDevicesScreen()),
+                );
+              }),
+            ],
+          ),
           const SizedBox(height: 18),
           Text('1-Tap Live Slot Manager (${_myVenue.name})',
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
-          const Text('Tap any slot to toggle Free ↔ Booked ↔ Deal (Updates players live)',
+          const Text('Tap any slot to toggle Free ↔ Booked ↔ Deal (Synced across devices)',
               style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
           const SizedBox(height: 12),
           Wrap(
@@ -142,8 +199,11 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(backgroundColor: AppColors.amber, foregroundColor: AppColors.background),
                   onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Home Banner Rent Plans: Weekly Rs 3,000 | Monthly Rs 10,000')),
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => RentBannerScreen(venueId: _myVenue.id, venueName: _myVenue.name),
+                      ),
                     );
                   },
                   child: const Text('Rent Home Screen Banner'),

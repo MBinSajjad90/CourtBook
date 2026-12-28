@@ -1,5 +1,12 @@
+const savedApiBase = localStorage.getItem('cb_api_base');
+const defaultApiBase =
+  savedApiBase ||
+  (location.hostname === 'localhost' || location.hostname === '127.0.0.1'
+    ? 'http://localhost:4000/api/v1'
+    : 'https://courtbook-api.onrender.com/api/v1');
+
 const state = {
-  apiBase: 'http://localhost:4000/api/v1',
+  apiBase: defaultApiBase,
   token: localStorage.getItem('cb_admin_token') || '',
   adminName: localStorage.getItem('cb_admin_name') || 'Admin',
   adminPhone: localStorage.getItem('cb_admin_phone') || '',
@@ -19,6 +26,10 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+
+if ($('apiBaseInput')) {
+  $('apiBaseInput').value = state.apiBase;
+}
 
 function getFullAdminPhone() {
   const digits = ($('adminPhoneDigits').value || '').replace(/\D/g, '').slice(0, 10);
@@ -73,6 +84,7 @@ async function api(path, options = {}) {
 
 $('sendOtpBtn').onclick = async () => {
   state.apiBase = $('apiBaseInput').value.trim().replace(/\/$/, '');
+  localStorage.setItem('cb_api_base', state.apiBase);
   $('loginMsg').textContent = '';
   const digits = $('adminPhoneDigits').value.replace(/\D/g, '');
   if (digits.length !== 10) {

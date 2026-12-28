@@ -66,10 +66,10 @@ authRouter.post('/request-otp', async (req, res) => {
   }
 
   return res.json({
-    message: 'Dev OTP generated (add Twilio keys in backend/.env for real SMS)',
+    message: 'Dev OTP generated (add Twilio keys in env for real SMS)',
     phone,
     smsSent: false,
-    devOtpHint: process.env.NODE_ENV === 'production' ? undefined : code,
+    devOtpHint: code,
   });
 });
 

@@ -5,14 +5,17 @@ import '../../core/models/venue.dart';
 import '../../core/services/api_client.dart';
 import '../chat/chat_screen.dart';
 import '../owner_portal/owner_dashboard_screen.dart';
+import '../profile/profile_screen.dart';
 import '../sports_laws/sports_laws_screen.dart';
 import '../venue_detail/venue_detail_screen.dart';
 import 'filter_sheet.dart';
 import 'map_explorer_screen.dart';
 import 'saved_venues_screen.dart';
 
+/// Main 5-tab Shell: Home | Map | Laws | Chats | Profile (Blueprint v2.0 Pages 13–15)
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key});
+  final bool initialOwnerMode;
+  const HomeShell({super.key, this.initialOwnerMode = false});
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -20,6 +23,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
+  late bool _isOwnerMode;
   String _searchQuery = '';
   VenueFilterResult _filter = const VenueFilterResult(
     radiusKm: 3.0,
@@ -35,6 +39,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    _isOwnerMode = widget.initialOwnerMode || CourtBookApi.instance.userRole == 'owner';
     _loadNearby();
   }
 
@@ -98,6 +103,13 @@ class _HomeShellState extends State<HomeShell> {
     ).then((_) => setState(() {}));
   }
 
+  String _initials(String name) {
+    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'A';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
+  }
+
   Widget _buildDiscoveryTab() {
     final venues = _filteredVenues;
 
@@ -110,32 +122,37 @@ class _HomeShellState extends State<HomeShell> {
               children: [
                 const Icon(Icons.location_on_rounded, color: AppColors.primary, size: 18),
                 const SizedBox(width: 4),
-                Text('Gulshan, ${CourtBookApi.instance.userCity}',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                Text(
+                  'Gulshan, ${CourtBookApi.instance.userCity}',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
               ],
             ),
             Text(
-              'GPS Active • ≤ ${_filter.radiusKm.toInt()} km '
-              '${CourtBookApi.instance.isBackendOnline ? "• Live API" : "• Local Mode"}',
-              style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+              'GPS on • ${_filter.radiusKm.toInt()} km radius',
+              style: const TextStyle(fontSize: 11, color: AppColors.lime, fontWeight: FontWeight.w600),
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: 'Saved Courts',
-            icon: const Icon(Icons.favorite_border_rounded),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => SavedVenuesScreen(allVenues: _venues)),
-              ).then((_) => setState(() {}));
-            },
-          ),
-          IconButton(
             tooltip: 'Filters',
             icon: const Icon(Icons.tune_rounded, color: AppColors.lime),
             onPressed: _openFilters,
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: GestureDetector(
+              onTap: () => setState(() => _tab = 4),
+              child: CircleAvatar(
+                radius: 17,
+                backgroundColor: AppColors.purple,
+                child: Text(
+                  _initials(CourtBookApi.instance.userName),
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12),
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -146,47 +163,88 @@ class _HomeShellState extends State<HomeShell> {
           children: [
             TextField(
               onChanged: (v) => setState(() => _searchQuery = v),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search_rounded, color: AppColors.textMuted),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded, color: AppColors.textMuted),
                 hintText: 'Search indoor nets, areas, badminton...',
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.favorite_border_rounded, color: AppColors.textMuted, size: 20),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => SavedVenuesScreen(allVenues: _venues)),
+                    ).then((_) => setState(() {}));
+                  },
+                ),
               ),
             ),
             const SizedBox(height: 14),
-            // Featured Promoted Home Banner
+            // Screen 05 Featured Promoted Home Banner with decorative circle
             GestureDetector(
               onTap: () => _openVenue(_venues.isNotEmpty ? _venues.first : CourtBookData.venues.first),
               child: Container(
-                padding: const EdgeInsets.all(18),
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(18),
                   gradient: const LinearGradient(
                     colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
                 ),
-                child: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Stack(
                   children: [
-                    Text('FEATURED COURT BANNER',
-                        style: TextStyle(
-                            color: AppColors.background,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.8)),
-                    SizedBox(height: 4),
-                    Text('Star Indoor Arena',
-                        style: TextStyle(
-                            color: AppColors.background, fontSize: 22, fontWeight: FontWeight.w900)),
-                    SizedBox(height: 2),
-                    Text('20% OFF tonight 10–11 PM • 1.4 km away (Not Far)',
-                        style: TextStyle(color: AppColors.background, fontWeight: FontWeight.w600)),
+                    Positioned(
+                      right: -24,
+                      top: -20,
+                      child: Container(
+                        width: 112,
+                        height: 112,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white.withValues(alpha: 0.18),
+                        ),
+                      ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'FEATURED BANNER',
+                            style: TextStyle(
+                              color: AppColors.background,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.9,
+                            ),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'Star Indoor Arena',
+                            style: TextStyle(
+                              color: AppColors.background,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          SizedBox(height: 3),
+                          Text(
+                            '20% OFF tonight 10–11 PM • 1.4 km (Not Far)',
+                            style: TextStyle(
+                              color: AppColors.background,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 14),
-            // Sport Filter Chips
             SizedBox(
               height: 40,
               child: ListView(
@@ -225,11 +283,18 @@ class _HomeShellState extends State<HomeShell> {
             const SizedBox(height: 16),
             Row(
               children: [
-                Text('Near You (${venues.length} Courts)',
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                Text(
+                  'Near You • 2–3 km (${venues.length})',
+                  style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+                ),
                 const Spacer(),
-                const Text('Find your court, Book your game',
-                    style: TextStyle(color: AppColors.lime, fontSize: 11, fontWeight: FontWeight.w600)),
+                GestureDetector(
+                  onTap: () => setState(() => _tab = 1),
+                  child: const Text(
+                    'See all',
+                    style: TextStyle(color: AppColors.lime, fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -242,8 +307,11 @@ class _HomeShellState extends State<HomeShell> {
               const Padding(
                 padding: EdgeInsets.all(28),
                 child: Center(
-                  child: Text('No courts match your filter. Try increasing the km radius.',
-                      textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted)),
+                  child: Text(
+                    'No courts match your filter. Try increasing the km radius.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.textMuted),
+                  ),
                 ),
               )
             else
@@ -285,8 +353,10 @@ class _HomeShellState extends State<HomeShell> {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(v.name,
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                        child: Text(
+                          v.name,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                        ),
                       ),
                       GestureDetector(
                         onTap: () => setState(() => CourtBookApi.instance.toggleSaved(v.id)),
@@ -306,9 +376,14 @@ class _HomeShellState extends State<HomeShell> {
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      Text('Rs ${v.hourlyPkr}/hr',
-                          style: const TextStyle(
-                              color: AppColors.lime, fontWeight: FontWeight.w800, fontSize: 14)),
+                      Text(
+                        'Rs ${v.hourlyPkr}/hr',
+                        style: const TextStyle(
+                          color: AppColors.lime,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                        ),
+                      ),
                       const Spacer(),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -319,9 +394,10 @@ class _HomeShellState extends State<HomeShell> {
                         child: Text(
                           '${v.freeSlotsCount} Free Slots',
                           style: const TextStyle(
-                              color: AppColors.background,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 11),
+                            color: AppColors.background,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                     ],
@@ -338,7 +414,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      _buildDiscoveryTab(),
+      _isOwnerMode ? const OwnerDashboardScreen() : _buildDiscoveryTab(),
       MapExplorerScreen(
         venues: _venues,
         initialRadiusKm: _filter.radiusKm,
@@ -357,8 +433,22 @@ class _HomeShellState extends State<HomeShell> {
         },
       ),
       const SportsLawsScreen(),
-      const ChatScreen(venueId: 'v-star-indoor', venueName: 'Star Indoor Arena', ownerName: 'Ahmed Khan'),
-      const OwnerDashboardScreen(),
+      const ChatScreen(
+        venueId: 'v-star-indoor',
+        venueName: 'Star Indoor Arena',
+        ownerName: 'Ahmed Khan',
+      ),
+      ProfileScreen(
+        isOwnerMode: _isOwnerMode,
+        allVenues: _venues,
+        onModeChanged: (ownerMode) {
+          setState(() {
+            _isOwnerMode = ownerMode;
+            CourtBookApi.instance.userRole = ownerMode ? 'owner' : 'player';
+            _tab = 0;
+          });
+        },
+      ),
     ];
 
     return Scaffold(
@@ -369,11 +459,11 @@ class _HomeShellState extends State<HomeShell> {
         indicatorColor: AppColors.primary.withValues(alpha: 0.22),
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_rounded), label: 'Courts'),
+          NavigationDestination(icon: Icon(Icons.home_rounded), label: 'Home'),
           NavigationDestination(icon: Icon(Icons.map_rounded), label: 'Map'),
           NavigationDestination(icon: Icon(Icons.gavel_rounded), label: 'Laws'),
           NavigationDestination(icon: Icon(Icons.chat_rounded), label: 'Chats'),
-          NavigationDestination(icon: Icon(Icons.storefront_rounded), label: 'Owner'),
+          NavigationDestination(icon: Icon(Icons.person_rounded), label: 'Profile'),
         ],
       ),
     );

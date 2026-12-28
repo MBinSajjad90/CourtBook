@@ -107,6 +107,18 @@ class _ActiveDevicesScreenState extends State<ActiveDevicesScreen> {
                     ),
                   );
                 }),
+                const SizedBox(height: 8),
+                ElevatedButton.icon(
+                  onPressed: () {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Manager can log in with your +92 number & OTP to link their site phone!'),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.add_to_home_screen_rounded),
+                  label: const Text('+ Add Manager Device (OTP)'),
+                ),
               ],
             ),
     );

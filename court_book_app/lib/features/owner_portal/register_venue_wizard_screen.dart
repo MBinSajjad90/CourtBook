@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/api_client.dart';
+import '../../shared/widgets/phone_input_field.dart';
 
 class RegisterVenueWizardScreen extends StatefulWidget {
   const RegisterVenueWizardScreen({super.key});
@@ -15,7 +16,7 @@ class _RegisterVenueWizardScreenState extends State<RegisterVenueWizardScreen> {
   // Step 1: General & Management (Mandatory + Optional)
   final _nameCtrl = TextEditingController();
   final _ownerNameCtrl = TextEditingController();
-  final _contactCtrl = TextEditingController(text: '+92300');
+  final _contactCtrl = TextEditingController();
   final _managerNameCtrl = TextEditingController();
   final _managerPhoneCtrl = TextEditingController();
   final _areaCtrl = TextEditingController();
@@ -139,8 +140,10 @@ class _RegisterVenueWizardScreenState extends State<RegisterVenueWizardScreen> {
       'name': _nameCtrl.text.trim().isEmpty ? 'New Sports Court' : _nameCtrl.text.trim(),
       'ownerName': _ownerNameCtrl.text.trim().isEmpty ? 'Owner' : _ownerNameCtrl.text.trim(),
       'managerName': _managerNameCtrl.text.trim(),
-      'managerPhone': _managerPhoneCtrl.text.trim(),
-      'contactPhone': _contactCtrl.text.trim(),
+      'managerPhone': _managerPhoneCtrl.text.trim().isEmpty
+          ? ''
+          : PhoneInputField.formatFull(_managerPhoneCtrl.text.trim()),
+      'contactPhone': PhoneInputField.formatFull(_contactCtrl.text.trim()),
       'addressText': _addressCtrl.text.trim().isEmpty ? 'Main Road' : _addressCtrl.text.trim(),
       'areaName': _areaCtrl.text.trim().isEmpty ? 'Gulshan' : _areaCtrl.text.trim(),
       'city': _city,
@@ -206,7 +209,11 @@ class _RegisterVenueWizardScreenState extends State<RegisterVenueWizardScreen> {
             const SizedBox(height: 10),
             TextField(controller: _ownerNameCtrl, decoration: const InputDecoration(labelText: 'Owner Full Name *')),
             const SizedBox(height: 10),
-            TextField(controller: _contactCtrl, decoration: const InputDecoration(labelText: 'Contact / WhatsApp Phone *')),
+            PhoneInputField(
+              controller: _contactCtrl,
+              label: 'Contact / WhatsApp Phone *',
+              hintText: '3001234567',
+            ),
             const SizedBox(height: 10),
             Row(
               children: [
@@ -247,7 +254,11 @@ class _RegisterVenueWizardScreenState extends State<RegisterVenueWizardScreen> {
             const SizedBox(height: 8),
             TextField(controller: _managerNameCtrl, decoration: const InputDecoration(labelText: 'Manager Name (Optional)')),
             const SizedBox(height: 10),
-            TextField(controller: _managerPhoneCtrl, decoration: const InputDecoration(labelText: 'Manager Phone (Optional)')),
+            PhoneInputField(
+              controller: _managerPhoneCtrl,
+              label: 'Manager Phone (Optional)',
+              hintText: '3011234567',
+            ),
           ],
         );
 

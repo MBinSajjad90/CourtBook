@@ -34,6 +34,7 @@ authRouter.post('/request-otp', (req, res) => {
 const verifyOtpSchema = z.object({
   phone: z.string().min(10).max(20),
   code: z.string().length(6),
+  adminPassword: z.string().optional(),
   fullName: z.string().optional(),
   role: z.enum(['player', 'owner', 'admin']).optional(),
   city: z.string().optional(),
@@ -47,16 +48,23 @@ authRouter.post('/verify-otp', async (req, res) => {
   const parsed = verifyOtpSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-  const { phone, code, fullName, role, city, deviceLabel, deviceModel, fcmToken } = parsed.data;
+  const { phone, code, adminPassword, fullName, role, city, deviceLabel, deviceModel, fcmToken } = parsed.data;
   const otpEntry = otpCodes.get(`login:${phone}`);
   if (!otpEntry || otpEntry.code !== code || otpEntry.expiresAt < Date.now()) {
     return res.status(400).json({ error: 'Invalid or expired OTP' });
   }
-  otpCodes.delete(`login:${phone}`);
 
   try {
     let { rows } = await db().query(`SELECT * FROM users WHERE phone = $1`, [phone]);
     let userRow = rows[0];
+
+    // If logging in as Admin, require the configured Admin Password (#courtbook2026)
+    if (userRow?.role === 'admin' && process.env.ADMIN_PASSWORD) {
+      if (adminPassword !== process.env.ADMIN_PASSWORD) {
+        return res.status(401).json({ error: 'Invalid Admin Password' });
+      }
+    }
+    otpCodes.delete(`login:${phone}`);
 
     if (!userRow) {
       const safeRole: UserRole = role === 'owner' ? 'owner' : 'player';

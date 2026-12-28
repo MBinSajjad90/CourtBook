@@ -7,31 +7,80 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <!-- W01: Secure Admin Login -->
+  <!-- W01: Secure Admin Login (Fixed +92 + Password + 6 OTP Boxes) -->
   <div id="loginView" class="login-wrap">
     <div class="login-grid">
       <div class="login-brand">
-        <h1>Control<br/><span>Everything</span><br/>A to Z.</h1>
-        <p>CourtBook Admin Portal — "Find your court, Book your game"</p>
-        <p style="font-size:13px; color:#94a3b8; margin-top:8px;">
-          Approve venues, inspect satellite GPS pin mismatches, verify owner payout accounts,
-          schedule Home Screen Banners, audit Pay Fee transactions, and publish offline Sports Laws.
-        </p>
-      </div>
-      <div class="login-card">
-        <h2>CourtBook Admin</h2>
-        <p class="sub">OTP-Protected Administrator Login</p>
-        <label>Backend API Base URL</label>
-        <input id="apiBaseInput" value="http://localhost:4000/api/v1" />
-        <label>Admin Mobile Number</label>
-        <input id="adminPhone" placeholder="+923XXXXXXXXX" />
-        <button id="sendOtpBtn" class="btn btn-primary btn-full">Send Admin OTP</button>
-        <div id="otpBox" class="hidden" style="margin-top:12px;">
-          <label>6-Digit OTP (Dev: 123456)</label>
-          <input id="adminOtp" value="123456" />
-          <button id="verifyOtpBtn" class="btn btn-primary btn-full">Secure Login</button>
+        <div class="brand-badge">
+          <div class="cb-ring">CB</div>
+          <div>
+            <div class="cb-name">CourtBook</div>
+            <div class="cb-tag">Find your court, Book your game</div>
+          </div>
         </div>
-        <p id="loginMsg" style="font-size:12px; color:#ef4444; margin-top:10px;"></p>
+        <h1>Control<br/><span>Everything</span><br/>A to Z.</h1>
+        <p class="lead">
+          Approve venues, verify satellite GPS gate pins, audit owner payout accounts,
+          schedule Home Screen Banners, track Pay Fee transfers, and publish offline Sports Laws.
+        </p>
+        <div class="brand-pills">
+          <span class="bp">100% Free Core App</span>
+          <span class="bp">PostGIS GPS Check</span>
+          <span class="bp">2FA OTP + Password</span>
+        </div>
+      </div>
+
+      <div class="login-card">
+        <div class="card-head">
+          <h2>CourtBook Admin</h2>
+          <span class="badge b-green">W01 · 2FA</span>
+        </div>
+        <p class="sub">Sign in with your Admin Phone, Password &amp; 6-digit OTP</p>
+
+        <label for="adminPhoneDigits">Admin Mobile Number</label>
+        <div class="phone-input-group">
+          <span class="phone-prefix" aria-hidden="true">+92</span>
+          <input
+            id="adminPhoneDigits"
+            type="tel"
+            inputmode="numeric"
+            maxlength="10"
+            placeholder="3360439235"
+            autocomplete="tel-national"
+          />
+        </div>
+
+        <label for="adminPassword">Admin Password</label>
+        <input
+          id="adminPassword"
+          type="password"
+          placeholder="Enter admin password"
+          autocomplete="current-password"
+        />
+
+        <button id="sendOtpBtn" class="btn btn-primary btn-full">Send Admin OTP</button>
+
+        <div id="otpBox" class="otp-section hidden">
+          <label>6-Digit Verification OTP</label>
+          <div class="otp-boxes" id="otpBoxes">
+            <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" data-idx="0" />
+            <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" data-idx="1" />
+            <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" data-idx="2" />
+            <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" data-idx="3" />
+            <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" data-idx="4" />
+            <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" data-idx="5" />
+          </div>
+          <p class="otp-hint" id="otpHint"></p>
+          <button id="verifyOtpBtn" class="btn btn-primary btn-full">Verify &amp; Secure Login</button>
+        </div>
+
+        <details class="api-config">
+          <summary>API Server Settings</summary>
+          <label for="apiBaseInput" style="margin-top:8px;">Backend API Base URL</label>
+          <input id="apiBaseInput" value="http://localhost:4000/api/v1" />
+        </details>
+
+        <p id="loginMsg" class="login-msg"></p>
       </div>
     </div>
   </div>
@@ -40,31 +89,44 @@
   <div id="adminShell" class="app-shell hidden">
     <aside class="sidebar">
       <div class="brand-box">
-        <div class="logo">CourtBook</div>
-        <div class="tag">Admin Panel (A-to-Z)</div>
+        <div class="side-logo-row">
+          <div class="cb-mini">CB</div>
+          <div>
+            <div class="logo">CourtBook</div>
+            <div class="tag">Admin Panel · A to Z</div>
+          </div>
+        </div>
       </div>
-      <button class="nav-item active" data-view="dashboard">W02 · Dashboard</button>
-      <button class="nav-item" data-view="approvals">W03 · Venue Approvals</button>
-      <button class="nav-item" data-view="payouts">W04 · Payout Accounts</button>
-      <button class="nav-item" data-view="users">W05 · Users &amp; Devices</button>
-      <button class="nav-item" data-view="reports">W06 · Reports &amp; Chat</button>
-      <button class="nav-item" data-view="banners">W07 · Banner Scheduler</button>
-      <button class="nav-item" data-view="fees">W08 · Pay Fee Ledger</button>
-      <button class="nav-item" data-view="laws">W09 · Sports Laws CMS</button>
-      <button class="nav-item" data-view="metaAds">W10 · Meta Ads <span class="nav-badge">POST-MVP</span></button>
-      <div style="margin-top:auto; padding-top:16px;">
+
+      <nav class="side-nav">
+        <button class="nav-item active" data-view="dashboard"><span>W02 · Dashboard</span></button>
+        <button class="nav-item" data-view="approvals"><span>W03 · Approvals</span><span class="nav-count" id="navPendingCount">0</span></button>
+        <button class="nav-item" data-view="payouts"><span>W04 · Payouts</span></button>
+        <button class="nav-item" data-view="users"><span>W05 · Users &amp; Devices</span></button>
+        <button class="nav-item" data-view="reports"><span>W06 · Reports &amp; Chat</span></button>
+        <button class="nav-item" data-view="banners"><span>W07 · Banners</span></button>
+        <button class="nav-item" data-view="fees"><span>W08 · Pay Fee Ledger</span></button>
+        <button class="nav-item" data-view="laws"><span>W09 · Sports Laws</span></button>
+        <button class="nav-item" data-view="metaAds"><span>W10 · Meta Ads</span><span class="nav-badge">POST-MVP</span></button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="admin-me" id="adminMeLabel">Admin Signed In</div>
         <button id="logoutBtn" class="btn btn-danger btn-full">Log Out</button>
       </div>
     </aside>
 
     <main class="main">
-      <div class="topbar">
-        <h2 id="viewTitle">Live KPI Dashboard</h2>
-        <div style="display:flex; gap:10px; align-items:center;">
-          <span id="apiStatusPill" class="api-pill">Connected to API</span>
+      <header class="topbar">
+        <div>
+          <h2 id="viewTitle">W02 · Live KPI Dashboard</h2>
+          <p class="topbar-sub" id="viewSub">Real-time data from Supabase PostgreSQL + PostGIS</p>
+        </div>
+        <div class="topbar-actions">
+          <span id="apiStatusPill" class="api-pill">Live API Connected</span>
           <button id="refreshBtn" class="btn btn-outline">Refresh Data</button>
         </div>
-      </div>
+      </header>
       <div id="contentArea"></div>
     </main>
   </div>

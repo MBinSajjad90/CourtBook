@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/services/api_client.dart';
 
 class ChatScreen extends StatefulWidget {
+  final String venueId;
   final String venueName;
   final String ownerName;
 
   const ChatScreen({
     super.key,
+    required this.venueId,
     required this.venueName,
     required this.ownerName,
   });
@@ -31,6 +34,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _messages.add({'me': true, 'text': txt});
       _ctrl.clear();
     });
+    CourtBookApi.instance.sendChatMessage(venueId: widget.venueId, body: txt);
   }
 
   @override

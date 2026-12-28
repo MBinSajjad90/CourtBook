@@ -2,10 +2,14 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/data/mock_venues.dart';
 import '../../core/models/venue.dart';
+import '../../core/services/api_client.dart';
 import '../chat/chat_screen.dart';
 import '../owner_portal/owner_dashboard_screen.dart';
 import '../sports_laws/sports_laws_screen.dart';
 import '../venue_detail/venue_detail_screen.dart';
+import 'filter_sheet.dart';
+import 'map_explorer_screen.dart';
+import 'saved_venues_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -16,132 +20,242 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
-  String _selectedSport = 'All';
-  double _maxKm = 3.0;
+  String _searchQuery = '';
+  VenueFilterResult _filter = const VenueFilterResult(
+    radiusKm: 3.0,
+    sport: 'All',
+    maxPricePkr: 5000,
+    floodlightsOnly: false,
+    generatorOnly: false,
+    freeTonightOnly: false,
+  );
+  List<Venue> _venues = List.of(CourtBookData.venues);
+  bool _loading = false;
 
-  Widget _buildDiscoveryTab() {
-    final venues = CourtBookData.venues.where((v) {
-      final sportOk = _selectedSport == 'All' || v.sport.contains(_selectedSport);
-      final distOk = v.distanceKm <= _maxKm;
-      return sportOk && distOk;
-    }).toList();
+  @override
+  void initState() {
+    super.initState();
+    _loadNearby();
+  }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.location_on_rounded, color: AppColors.primary, size: 18),
-                SizedBox(width: 4),
-                Text('Gulshan, Lahore', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-              ],
-            ),
-            Text('GPS Active • Showing nearby courts (2–3 km)',
-                style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-          ],
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: ActionChip(
-              backgroundColor: AppColors.surface2,
-              label: Text('≤ ${_maxKm.toInt()} km',
-                  style: const TextStyle(color: AppColors.lime, fontWeight: FontWeight.w700)),
-              onPressed: () {
-                setState(() => _maxKm = _maxKm == 3.0 ? 10.0 : 3.0);
-              },
-            ),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // Featured Promoted Home Banner
-          GestureDetector(
-            onTap: () => _openVenue(CourtBookData.venues.first),
-            child: Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('FEATURED COURT BANNER',
-                      style: TextStyle(
-                          color: AppColors.background,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.8)),
-                  SizedBox(height: 4),
-                  Text('Star Indoor Arena',
-                      style: TextStyle(
-                          color: AppColors.background, fontSize: 22, fontWeight: FontWeight.w900)),
-                  SizedBox(height: 2),
-                  Text('20% OFF tonight 10–11 PM • 1.4 km away (Not Far)',
-                      style: TextStyle(color: AppColors.background, fontWeight: FontWeight.w600)),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          // Sport Filter Chips
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: ['All', 'Cricket', 'Badminton', 'Basketball'].map((sport) {
-                final selected = _selectedSport == sport;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(sport),
-                    selected: selected,
-                    selectedColor: AppColors.primary,
-                    backgroundColor: AppColors.surface2,
-                    labelStyle: TextStyle(
-                      color: selected ? AppColors.background : Colors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    onSelected: (_) => setState(() => _selectedSport = sport),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Text('Near You (${venues.length} Courts)',
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              const Spacer(),
-              const Text('Find your court, Book your game',
-                  style: TextStyle(color: AppColors.lime, fontSize: 11, fontWeight: FontWeight.w600)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ...venues.map(_venueCard),
-        ],
-      ),
+  Future<void> _loadNearby() async {
+    setState(() => _loading = true);
+    final res = await CourtBookApi.instance.fetchNearbyVenues(
+      radiusKm: _filter.radiusKm,
+      sport: _filter.sport,
+      freeTodayOnly: _filter.freeTonightOnly,
     );
+    if (!mounted) return;
+    setState(() {
+      _venues = res;
+      _loading = false;
+    });
+  }
+
+  List<Venue> get _filteredVenues {
+    final q = _searchQuery.trim().toLowerCase();
+    return _venues.where((v) {
+      if (v.distanceKm > _filter.radiusKm) return false;
+      if (_filter.sport != 'All' &&
+          !v.sport.toLowerCase().contains(_filter.sport.toLowerCase())) {
+        return false;
+      }
+      if (v.hourlyPkr > _filter.maxPricePkr) return false;
+      if (_filter.floodlightsOnly && !v.hasFloodlights) return false;
+      if (_filter.generatorOnly && !v.hasGenerator) return false;
+      if (_filter.freeTonightOnly && v.freeSlotsCount == 0) return false;
+      if (q.isNotEmpty &&
+          !v.name.toLowerCase().contains(q) &&
+          !v.area.toLowerCase().contains(q) &&
+          !v.sport.toLowerCase().contains(q)) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  Future<void> _openFilters() async {
+    final updated = await showModalBottomSheet<VenueFilterResult>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => FilterBottomSheet(current: _filter),
+    );
+    if (updated != null) {
+      setState(() => _filter = updated);
+      await _loadNearby();
+    }
   }
 
   void _openVenue(Venue v) {
+    CourtBookApi.instance.logLead(v.id, 'view');
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => VenueDetailScreen(venue: v)),
     ).then((_) => setState(() {}));
   }
 
+  Widget _buildDiscoveryTab() {
+    final venues = _filteredVenues;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.location_on_rounded, color: AppColors.primary, size: 18),
+                const SizedBox(width: 4),
+                Text('Gulshan, ${CourtBookApi.instance.userCity}',
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              ],
+            ),
+            Text(
+              'GPS Active • ≤ ${_filter.radiusKm.toInt()} km '
+              '${CourtBookApi.instance.isBackendOnline ? "• Live API" : "• Local Mode"}',
+              style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Saved Courts',
+            icon: const Icon(Icons.favorite_border_rounded),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => SavedVenuesScreen(allVenues: _venues)),
+              ).then((_) => setState(() {}));
+            },
+          ),
+          IconButton(
+            tooltip: 'Filters',
+            icon: const Icon(Icons.tune_rounded, color: AppColors.lime),
+            onPressed: _openFilters,
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _loadNearby,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextField(
+              onChanged: (v) => setState(() => _searchQuery = v),
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search_rounded, color: AppColors.textMuted),
+                hintText: 'Search indoor nets, areas, badminton...',
+              ),
+            ),
+            const SizedBox(height: 14),
+            // Featured Promoted Home Banner
+            GestureDetector(
+              onTap: () => _openVenue(_venues.isNotEmpty ? _venues.first : CourtBookData.venues.first),
+              child: Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('FEATURED COURT BANNER',
+                        style: TextStyle(
+                            color: AppColors.background,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.8)),
+                    SizedBox(height: 4),
+                    Text('Star Indoor Arena',
+                        style: TextStyle(
+                            color: AppColors.background, fontSize: 22, fontWeight: FontWeight.w900)),
+                    SizedBox(height: 2),
+                    Text('20% OFF tonight 10–11 PM • 1.4 km away (Not Far)',
+                        style: TextStyle(color: AppColors.background, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            // Sport Filter Chips
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: ['All', 'Cricket', 'Badminton', 'Basketball'].map((sport) {
+                  final selected = _filter.sport == sport;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(sport),
+                      selected: selected,
+                      selectedColor: AppColors.primary,
+                      backgroundColor: AppColors.surface2,
+                      labelStyle: TextStyle(
+                        color: selected ? AppColors.background : Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      onSelected: (_) {
+                        setState(() {
+                          _filter = VenueFilterResult(
+                            radiusKm: _filter.radiusKm,
+                            sport: sport,
+                            maxPricePkr: _filter.maxPricePkr,
+                            floodlightsOnly: _filter.floodlightsOnly,
+                            generatorOnly: _filter.generatorOnly,
+                            freeTonightOnly: _filter.freeTonightOnly,
+                          );
+                        });
+                        _loadNearby();
+                      },
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Text('Near You (${venues.length} Courts)',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                const Spacer(),
+                const Text('Find your court, Book your game',
+                    style: TextStyle(color: AppColors.lime, fontSize: 11, fontWeight: FontWeight.w600)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (venues.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(28),
+                child: Center(
+                  child: Text('No courts match your filter. Try increasing the km radius.',
+                      textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted)),
+                ),
+              )
+            else
+              ...venues.map(_venueCard),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _venueCard(Venue v) {
+    final saved = CourtBookApi.instance.isSaved(v.id);
     return GestureDetector(
       onTap: () => _openVenue(v),
       child: Container(
@@ -168,10 +282,27 @@ class _HomeShellState extends State<HomeShell> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(v.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(v.name,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      ),
+                      GestureDetector(
+                        onTap: () => setState(() => CourtBookApi.instance.toggleSaved(v.id)),
+                        child: Icon(
+                          saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                          color: saved ? AppColors.red : AppColors.textMuted,
+                          size: 20,
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 3),
-                  Text('${v.sport} • ${v.area} • ${v.distanceKm} km',
-                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12.5)),
+                  Text(
+                    '${v.sport} • ${v.area} • ${v.distanceKm} km${v.distanceKm <= 3 ? " (Not Far)" : ""}',
+                    style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                  ),
                   const SizedBox(height: 6),
                   Row(
                     children: [
@@ -208,8 +339,25 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final pages = [
       _buildDiscoveryTab(),
+      MapExplorerScreen(
+        venues: _venues,
+        initialRadiusKm: _filter.radiusKm,
+        onRadiusChanged: (r) {
+          setState(() {
+            _filter = VenueFilterResult(
+              radiusKm: r,
+              sport: _filter.sport,
+              maxPricePkr: _filter.maxPricePkr,
+              floodlightsOnly: _filter.floodlightsOnly,
+              generatorOnly: _filter.generatorOnly,
+              freeTonightOnly: _filter.freeTonightOnly,
+            );
+          });
+          _loadNearby();
+        },
+      ),
       const SportsLawsScreen(),
-      const ChatScreen(venueName: 'Star Indoor Arena', ownerName: 'Ahmed Khan'),
+      const ChatScreen(venueId: 'v-star-indoor', venueName: 'Star Indoor Arena', ownerName: 'Ahmed Khan'),
       const OwnerDashboardScreen(),
     ];
 
@@ -222,6 +370,7 @@ class _HomeShellState extends State<HomeShell> {
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_rounded), label: 'Courts'),
+          NavigationDestination(icon: Icon(Icons.map_rounded), label: 'Map'),
           NavigationDestination(icon: Icon(Icons.gavel_rounded), label: 'Laws'),
           NavigationDestination(icon: Icon(Icons.chat_rounded), label: 'Chats'),
           NavigationDestination(icon: Icon(Icons.storefront_rounded), label: 'Owner'),

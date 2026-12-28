@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
-import '../discovery/home_shell.dart';
+import 'onboarding_screen.dart';
 
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
@@ -73,7 +73,7 @@ class SplashScreen extends StatelessWidget {
                     ElevatedButton.icon(
                       onPressed: () {
                         Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(builder: (_) => const HomeShell()),
+                          MaterialPageRoute(builder: (_) => const OnboardingScreen()),
                         );
                       },
                       icon: const Icon(Icons.my_location_rounded),

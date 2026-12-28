@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/models/venue.dart';
+import '../../core/services/api_client.dart';
 import '../chat/chat_screen.dart';
 
 class VenueDetailScreen extends StatefulWidget {
@@ -16,6 +17,7 @@ class _VenueDetailScreenState extends State<VenueDetailScreen> {
 
   void _showGetNumberSheet() {
     final v = widget.venue;
+    CourtBookApi.instance.logLead(v.id, 'get_number');
     showModalBottomSheet(
       context: context,
       backgroundColor: AppColors.surface,
@@ -83,6 +85,7 @@ class _VenueDetailScreenState extends State<VenueDetailScreen> {
 
   void _showGetLocationSheet() {
     final v = widget.venue;
+    CourtBookApi.instance.logLead(v.id, 'location');
     showModalBottomSheet(
       context: context,
       backgroundColor: AppColors.surface,
@@ -192,7 +195,16 @@ class _VenueDetailScreenState extends State<VenueDetailScreen> {
             ),
             const SizedBox(height: 14),
             ElevatedButton(
-              onPressed: () {
+              onPressed: () async {
+                final tid = tidCtrl.text.trim().isEmpty ? 'TID-DEMO' : tidCtrl.text.trim();
+                await CourtBookApi.instance.submitPayFee(
+                  venueId: v.id,
+                  amountPkr: amount,
+                  method: v.payoutMethod,
+                  txnRef: tid,
+                );
+                await CourtBookApi.instance.logLead(v.id, 'pay_fee');
+                if (!ctx.mounted) return;
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
@@ -352,12 +364,15 @@ class _VenueDetailScreenState extends State<VenueDetailScreen> {
                         foregroundColor: Colors.white,
                         minimumSize: const Size(0, 42),
                       ),
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ChatScreen(venueName: v.name, ownerName: v.ownerName),
-                        ),
-                      ),
+                      onPressed: () {
+                        CourtBookApi.instance.logLead(v.id, 'chat');
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ChatScreen(venueId: v.id, venueName: v.name, ownerName: v.ownerName),
+                          ),
+                        );
+                      },
                       icon: const Icon(Icons.chat_bubble_rounded, size: 16),
                       label: const Text('Chat', style: TextStyle(fontSize: 13)),
                     ),

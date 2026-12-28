@@ -6,6 +6,34 @@ import { requireAuth, requireRole } from '../middleware/auth';
 export const ownerRouter = Router();
 ownerRouter.use(requireAuth, requireRole('owner', 'admin'));
 
+/** GET /api/v1/owner/venues — Returns only the logged-in owner's venues (pending, approved, suspended) */
+ownerRouter.get('/venues', async (req, res) => {
+  try {
+    const { rows } = await db().query(
+      `SELECT v.id, v.name, v.owner_name AS "ownerName", v.manager_name AS "managerName",
+              v.manager_phone AS "managerPhone", v.contact_phone AS "contactPhone",
+              v.whatsapp_phone AS "whatsappPhone", v.address_text AS "addressText",
+              v.area_name AS "areaName", v.city, v.no_of_courts AS "noOfCourts",
+              v.base_hourly_pkr AS "baseHourlyPkr", v.has_floodlights AS "hasFloodlights",
+              v.has_ups AS "hasUps", v.loadshedding_hours AS "loadsheddingHours",
+              v.has_generator AS "hasGenerator", v.generator_hourly_pkr AS "generatorHourlyPkr",
+              v.has_camera AS "hasCamera", v.status, v.pin_mismatch_flag AS "pinMismatchFlag",
+              ST_Y(v.location::geometry) AS lat, ST_X(v.location::geometry) AS lng,
+              COALESCE(vs.sport_type, 'indoor_cricket') AS "sportType",
+              COALESCE(vs.surface_type, 'mat') AS "surfaceType",
+              COALESCE(vs.sport_specs, '{}'::jsonb) AS "sportSpecs"
+       FROM venues v
+       LEFT JOIN venue_sports vs ON vs.venue_id = v.id
+       WHERE v.owner_id = $1
+       ORDER BY v.created_at DESC`,
+      [req.auth!.userId],
+    );
+    return res.json({ count: rows.length, venues: rows });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Database error' });
+  }
+});
+
 const createVenueSchema = z.object({
   name: z.string().min(2).max(140),
   ownerName: z.string().min(2).max(100),

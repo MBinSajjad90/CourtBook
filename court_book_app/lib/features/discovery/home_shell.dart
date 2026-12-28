@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/data/mock_venues.dart';
 import '../../core/models/venue.dart';
 import '../../core/services/api_client.dart';
 import '../chat/chat_screen.dart';
 import '../owner_portal/owner_dashboard_screen.dart';
+import '../owner_portal/owner_onboarding_screen.dart';
 import '../profile/profile_screen.dart';
 import '../sports_laws/sports_laws_screen.dart';
 import '../venue_detail/venue_detail_screen.dart';
@@ -12,7 +12,7 @@ import 'filter_sheet.dart';
 import 'map_explorer_screen.dart';
 import 'saved_venues_screen.dart';
 
-/// Main 5-tab Shell: Home | Map | Laws | Chats | Profile (Blueprint v2.0 Pages 13–15)
+/// Main 5-tab Shell: Home | Map | Laws | Chats | Profile (100% Live Supabase — NO dummy data)
 class HomeShell extends StatefulWidget {
   final bool initialOwnerMode;
   const HomeShell({super.key, this.initialOwnerMode = false});
@@ -26,15 +26,15 @@ class _HomeShellState extends State<HomeShell> {
   late bool _isOwnerMode;
   String _searchQuery = '';
   VenueFilterResult _filter = const VenueFilterResult(
-    radiusKm: 3.0,
+    radiusKm: 10.0,
     sport: 'All',
-    maxPricePkr: 5000,
+    maxPricePkr: 6000,
     floodlightsOnly: false,
     generatorOnly: false,
     freeTonightOnly: false,
   );
-  List<Venue> _venues = List.of(CourtBookData.venues);
-  bool _loading = false;
+  List<Venue> _venues = [];
+  bool _loading = true;
 
   @override
   void initState() {
@@ -60,7 +60,6 @@ class _HomeShellState extends State<HomeShell> {
   List<Venue> get _filteredVenues {
     final q = _searchQuery.trim().toLowerCase();
     return _venues.where((v) {
-      if (v.distanceKm > _filter.radiusKm) return false;
       if (_filter.sport != 'All' &&
           !v.sport.toLowerCase().contains(_filter.sport.toLowerCase())) {
         return false;
@@ -105,13 +104,15 @@ class _HomeShellState extends State<HomeShell> {
 
   String _initials(String name) {
     final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
-    if (parts.isEmpty) return 'A';
+    if (parts.isEmpty) return 'U';
     if (parts.length == 1) return parts.first[0].toUpperCase();
     return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
   }
 
   Widget _buildDiscoveryTab() {
     final venues = _filteredVenues;
+    final featured = venues.where((v) => v.isFeatured).toList();
+    final api = CourtBookApi.instance;
 
     return Scaffold(
       appBar: AppBar(
@@ -123,14 +124,19 @@ class _HomeShellState extends State<HomeShell> {
                 const Icon(Icons.location_on_rounded, color: AppColors.primary, size: 18),
                 const SizedBox(width: 4),
                 Text(
-                  'Gulshan, ${CourtBookApi.instance.userCity}',
+                  api.userCity,
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                 ),
               ],
             ),
             Text(
-              'GPS on • ${_filter.radiusKm.toInt()} km radius',
-              style: const TextStyle(fontSize: 11, color: AppColors.lime, fontWeight: FontWeight.w600),
+              '${api.hasRealGps ? "Live GPS" : "Default GPS"} • ${_filter.radiusKm.toInt()} km '
+              '• ${api.isBackendOnline ? "Supabase Live" : "Offline"}',
+              style: TextStyle(
+                fontSize: 11,
+                color: api.isBackendOnline ? AppColors.lime : AppColors.amber,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
         ),
@@ -148,7 +154,7 @@ class _HomeShellState extends State<HomeShell> {
                 radius: 17,
                 backgroundColor: AppColors.purple,
                 child: Text(
-                  _initials(CourtBookApi.instance.userName),
+                  _initials(api.userName),
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12),
                 ),
               ),
@@ -178,73 +184,74 @@ class _HomeShellState extends State<HomeShell> {
               ),
             ),
             const SizedBox(height: 14),
-            // Screen 05 Featured Promoted Home Banner with decorative circle
-            GestureDetector(
-              onTap: () => _openVenue(_venues.isNotEmpty ? _venues.first : CourtBookData.venues.first),
-              child: Container(
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+            if (featured.isNotEmpty) ...[
+              GestureDetector(
+                onTap: () => _openVenue(featured.first),
+                child: Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
                   ),
-                ),
-                child: Stack(
-                  children: [
-                    Positioned(
-                      right: -24,
-                      top: -20,
-                      child: Container(
-                        width: 112,
-                        height: 112,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white.withValues(alpha: 0.18),
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        right: -24,
+                        top: -20,
+                        child: Container(
+                          width: 112,
+                          height: 112,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.18),
+                          ),
                         ),
                       ),
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'FEATURED BANNER',
-                            style: TextStyle(
-                              color: AppColors.background,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.9,
+                      Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'FEATURED BANNER',
+                              style: TextStyle(
+                                color: AppColors.background,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.9,
+                              ),
                             ),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'Star Indoor Arena',
-                            style: TextStyle(
-                              color: AppColors.background,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w900,
+                            const SizedBox(height: 4),
+                            Text(
+                              featured.first.name,
+                              style: const TextStyle(
+                                color: AppColors.background,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w900,
+                              ),
                             ),
-                          ),
-                          SizedBox(height: 3),
-                          Text(
-                            '20% OFF tonight 10–11 PM • 1.4 km (Not Far)',
-                            style: TextStyle(
-                              color: AppColors.background,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
+                            const SizedBox(height: 3),
+                            Text(
+                              '${featured.first.area} • ${featured.first.distanceKm} km away',
+                              style: const TextStyle(
+                                color: AppColors.background,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 14),
+              const SizedBox(height: 14),
+            ],
             SizedBox(
               height: 40,
               child: ListView(
@@ -284,14 +291,14 @@ class _HomeShellState extends State<HomeShell> {
             Row(
               children: [
                 Text(
-                  'Near You • 2–3 km (${venues.length})',
+                  'Near You (${venues.length} Live Courts)',
                   style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
                 ),
                 const Spacer(),
                 GestureDetector(
                   onTap: () => setState(() => _tab = 1),
                   child: const Text(
-                    'See all',
+                    'Map View',
                     style: TextStyle(color: AppColors.lime, fontSize: 13, fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -300,18 +307,56 @@ class _HomeShellState extends State<HomeShell> {
             const SizedBox(height: 12),
             if (_loading)
               const Padding(
-                padding: EdgeInsets.all(24),
+                padding: EdgeInsets.all(28),
                 child: Center(child: CircularProgressIndicator()),
               )
             else if (venues.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(28),
-                child: Center(
-                  child: Text(
-                    'No courts match your filter. Try increasing the km radius.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.textMuted),
-                  ),
+              Container(
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.surface2),
+                ),
+                child: Column(
+                  children: [
+                    Icon(
+                      api.isBackendOnline ? Icons.sports_cricket_rounded : Icons.wifi_off_rounded,
+                      size: 42,
+                      color: api.isBackendOnline ? AppColors.primary : AppColors.amber,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      api.isBackendOnline
+                          ? 'No Approved Courts Near You Yet'
+                          : 'Cannot Reach CourtBook Server',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      api.isBackendOnline
+                          ? 'Supabase is live with 0 approved venues in your radius. Switch to Owner Mode to upload your first court and approve it from the Web Admin Portal!'
+                          : '${api.lastError ?? ""}\nMake sure your phone & laptop are on the same Wi-Fi, or update the Server URL in Profile.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 13, height: 1.45),
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        if (api.isBackendOnline) {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const OwnerOnboardingScreen()),
+                          ).then((_) => _loadNearby());
+                        } else {
+                          _loadNearby();
+                        }
+                      },
+                      icon: Icon(api.isBackendOnline ? Icons.add_business_rounded : Icons.refresh_rounded),
+                      label: Text(api.isBackendOnline ? 'List Your Court FREE' : 'Retry Connection'),
+                    ),
+                  ],
                 ),
               )
             else
@@ -434,19 +479,27 @@ class _HomeShellState extends State<HomeShell> {
       ),
       const SportsLawsScreen(),
       const ChatScreen(
-        venueId: 'v-star-indoor',
-        venueName: 'Star Indoor Arena',
-        ownerName: 'Ahmed Khan',
+        venueId: 'general',
+        venueName: 'CourtBook Chats',
+        ownerName: 'Court Owner',
       ),
       ProfileScreen(
         isOwnerMode: _isOwnerMode,
         allVenues: _venues,
-        onModeChanged: (ownerMode) {
+        onModeChanged: (ownerMode) async {
+          if (ownerMode && !CourtBookApi.instance.ownerOnboardingCompleted) {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const OwnerOnboardingScreen()),
+            );
+          }
+          if (!mounted) return;
           setState(() {
             _isOwnerMode = ownerMode;
             CourtBookApi.instance.userRole = ownerMode ? 'owner' : 'player';
             _tab = 0;
           });
+          _loadNearby();
         },
       ),
     ];

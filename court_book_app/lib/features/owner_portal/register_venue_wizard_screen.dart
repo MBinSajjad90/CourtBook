@@ -1,10 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/api_client.dart';
 import '../../shared/widgets/phone_input_field.dart';
 
 class RegisterVenueWizardScreen extends StatefulWidget {
-  const RegisterVenueWizardScreen({super.key});
+  final String? initialOwnerName;
+  final String? initialVenueName;
+  final String? initialCity;
+  final String? initialSport;
+  final String? initialCourts;
+
+  const RegisterVenueWizardScreen({
+    super.key,
+    this.initialOwnerName,
+    this.initialVenueName,
+    this.initialCity,
+    this.initialSport,
+    this.initialCourts,
+  });
 
   @override
   State<RegisterVenueWizardScreen> createState() => _RegisterVenueWizardScreenState();
@@ -60,8 +74,20 @@ class _RegisterVenueWizardScreenState extends State<RegisterVenueWizardScreen> {
   final _payoutTitleCtrl = TextEditingController();
   final _payoutOtpCtrl = TextEditingController();
   bool _payoutOtpSent = false;
-  bool _payoutVerified = false;
+  bool _payoutVerified = CourtBookApi.instance.payoutOtpVerified;
   bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialVenueName != null) _nameCtrl.text = widget.initialVenueName!;
+    if (widget.initialOwnerName != null) _ownerNameCtrl.text = widget.initialOwnerName!;
+    if (widget.initialCity != null) _city = widget.initialCity!;
+    if (widget.initialSport != null) _sport = widget.initialSport!;
+    if (widget.initialCourts != null) _courtsCountCtrl.text = widget.initialCourts!;
+    _latCtrl.text = CourtBookApi.instance.userLat.toStringAsFixed(5);
+    _lngCtrl.text = CourtBookApi.instance.userLng.toStringAsFixed(5);
+  }
 
   List<String> get _surfaceOptions {
     switch (_sport) {
@@ -83,32 +109,38 @@ class _RegisterVenueWizardScreenState extends State<RegisterVenueWizardScreen> {
       );
       return;
     }
-    final hint = await CourtBookApi.instance.requestPayoutOtp(
+    final res = await CourtBookApi.instance.requestPayoutOtp(
       payoutType: _payoutType,
       payoutAccountNo: _payoutNoCtrl.text.trim(),
       payoutTitle: _payoutTitleCtrl.text.trim(),
     );
     if (!mounted) return;
-    setState(() {
-      _payoutOtpSent = true;
-      _payoutOtpCtrl.text = hint;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Payout verification OTP sent (Dev code: $hint)')),
-    );
+    if (res.ok) {
+      setState(() {
+        _payoutOtpSent = true;
+        _payoutOtpCtrl.text = res.devHint ?? '654321';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Payout verification OTP sent (Dev code: ${res.devHint ?? "654321"})')),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(res.error ?? 'Failed to request payout OTP')),
+      );
+    }
   }
 
   Future<void> _verifyPayoutOtp() async {
-    final ok = await CourtBookApi.instance.verifyPayoutOtp(_payoutOtpCtrl.text.trim());
+    final res = await CourtBookApi.instance.verifyPayoutOtp(_payoutOtpCtrl.text.trim());
     if (!mounted) return;
-    if (ok) {
+    if (res.ok) {
       setState(() => _payoutVerified = true);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Payout Account verified by OTP!')),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Invalid OTP. Use 654321 in dev mode.')),
+        SnackBar(content: Text(res.error ?? 'Invalid OTP.')),
       );
     }
   }
@@ -136,7 +168,7 @@ class _RegisterVenueWizardScreenState extends State<RegisterVenueWizardScreen> {
       sportSpecs['shotClock'] = _shotClock;
     }
 
-    final ok = await CourtBookApi.instance.registerVenue({
+    final res = await CourtBookApi.instance.registerVenue({
       'name': _nameCtrl.text.trim().isEmpty ? 'New Sports Court' : _nameCtrl.text.trim(),
       'ownerName': _ownerNameCtrl.text.trim().isEmpty ? 'Owner' : _ownerNameCtrl.text.trim(),
       'managerName': _managerNameCtrl.text.trim(),
@@ -147,8 +179,10 @@ class _RegisterVenueWizardScreenState extends State<RegisterVenueWizardScreen> {
       'addressText': _addressCtrl.text.trim().isEmpty ? 'Main Road' : _addressCtrl.text.trim(),
       'areaName': _areaCtrl.text.trim().isEmpty ? 'Gulshan' : _areaCtrl.text.trim(),
       'city': _city,
-      'lat': double.tryParse(_latCtrl.text) ?? 31.5546,
-      'lng': double.tryParse(_lngCtrl.text) ?? 74.2945,
+      'lat': double.tryParse(_latCtrl.text) ?? CourtBookApi.instance.userLat,
+      'lng': double.tryParse(_lngCtrl.text) ?? CourtBookApi.instance.userLng,
+      'creatorLat': CourtBookApi.instance.userLat,
+      'creatorLng': CourtBookApi.instance.userLng,
       'noOfCourts': int.tryParse(_courtsCountCtrl.text) ?? 1,
       'baseHourlyPkr': int.tryParse(_hourlyRateCtrl.text) ?? 2500,
       'sportType': _sport.toLowerCase().replaceAll(' ', '_'),
@@ -167,13 +201,9 @@ class _RegisterVenueWizardScreenState extends State<RegisterVenueWizardScreen> {
 
     if (!mounted) return;
     setState(() => _submitting = false);
-    if (ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Venue submitted for Web Admin approval! Listing is 100% FREE forever.'),
-        ),
-      );
-      Navigator.pop(context);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res.message)));
+    if (res.ok) {
+      Navigator.pop(context, true);
     }
   }
 
@@ -465,14 +495,31 @@ class _RegisterVenueWizardScreenState extends State<RegisterVenueWizardScreen> {
             const SizedBox(height: 14),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.surface2, foregroundColor: AppColors.lime),
-              onPressed: () {
-                setState(() {
-                  _latCtrl.text = '31.5546';
-                  _lngCtrl.text = '74.2945';
-                });
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Gate GPS locked: 31.5546, 74.2945 (Accuracy: ~6m)')),
-                );
+              onPressed: () async {
+                try {
+                  final pos = await Geolocator.getCurrentPosition(
+                    locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+                  );
+                  if (!mounted) return;
+                  setState(() {
+                    _latCtrl.text = pos.latitude.toStringAsFixed(5);
+                    _lngCtrl.text = pos.longitude.toStringAsFixed(5);
+                    CourtBookApi.instance.userLat = pos.latitude;
+                    CourtBookApi.instance.userLng = pos.longitude;
+                  });
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Live Gate GPS locked: ${_latCtrl.text}, ${_lngCtrl.text} (~${pos.accuracy.toInt()}m)',
+                      ),
+                    ),
+                  );
+                } catch (_) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Turn on Mobile Location to capture live Gate GPS.')),
+                  );
+                }
               },
               icon: const Icon(Icons.my_location_rounded),
               label: const Text('Capture Current Gate GPS'),

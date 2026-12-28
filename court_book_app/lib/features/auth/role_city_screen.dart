@@ -36,7 +36,7 @@ class _RoleCityScreenState extends State<RoleCityScreen> {
 
   Future<void> _completeSetup() async {
     setState(() => _loading = true);
-    final ok = await CourtBookApi.instance.verifyOtp(
+    final res = await CourtBookApi.instance.verifyOtp(
       phone: widget.phone,
       code: widget.otpCode,
       role: _role,
@@ -45,14 +45,14 @@ class _RoleCityScreenState extends State<RoleCityScreen> {
     );
     if (!mounted) return;
     setState(() => _loading = false);
-    if (ok) {
+    if (res.ok) {
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => HomeShell(initialOwnerMode: _role == 'owner')),
         (_) => false,
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('OTP verification failed. Try 123456 in dev mode.')),
+        SnackBar(content: Text(res.error ?? 'OTP verification failed.')),
       );
     }
   }

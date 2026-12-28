@@ -21,7 +21,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _otpSent = false;
   bool _loading = false;
-  String? _otpHint;
+  String? _otpNotice;
 
   @override
   void dispose() {
@@ -53,13 +53,25 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     setState(() => _loading = true);
-    final hint = await CourtBookApi.instance.requestOtp(PhoneInputField.formatFull(digits));
+    final res = await CourtBookApi.instance.requestOtp(PhoneInputField.formatFull(digits));
     if (!mounted) return;
+    setState(() => _loading = false);
+
+    if (!res.ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(res.error ?? 'Could not send OTP. Check Server URL.')),
+      );
+      return;
+    }
+
     setState(() {
-      _loading = false;
       _otpSent = true;
-      _otpHint = hint;
-      if (hint != null) _fillOtp(hint);
+      if (res.smsSent) {
+        _otpNotice = 'Real SMS OTP sent to +92$digits';
+      } else {
+        _otpNotice = 'Dev Mode OTP: ${res.devHint ?? "123456"} (Connect Twilio in .env for live SMS)';
+        if (res.devHint != null) _fillOtp(res.devHint!);
+      }
     });
     _otpNodes.first.requestFocus();
   }
@@ -83,6 +95,34 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  void _editServerUrl() {
+    final ctrl = TextEditingController(text: CourtBookApi.instance.baseUrl);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Backend Server URL'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(hintText: 'http://192.168.100.3:4000/api/v1'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () {
+              CourtBookApi.instance.baseUrl = ctrl.text.trim().replaceAll(RegExp(r'/$'), '');
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Server URL set to ${CourtBookApi.instance.baseUrl}')),
+              );
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -90,7 +130,14 @@ class _LoginScreenState extends State<LoginScreen> {
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
           children: [
-            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerRight,
+              child: IconButton(
+                tooltip: 'Backend Server URL',
+                icon: const Icon(Icons.dns_rounded, color: AppColors.textMuted, size: 20),
+                onPressed: _editServerUrl,
+              ),
+            ),
             Center(
               child: Container(
                 width: 68,
@@ -131,22 +178,15 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Text(_loading ? 'Sending OTP...' : (_otpSent ? 'Resend 6-Digit OTP' : 'Send OTP')),
             ),
             if (_otpSent) ...[
-              const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Enter 6-Digit OTP',
-                    style: TextStyle(color: AppColors.textMuted, fontSize: 13, fontWeight: FontWeight.w600),
+              const SizedBox(height: 22),
+              if (_otpNotice != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    _otpNotice!,
+                    style: const TextStyle(color: AppColors.lime, fontSize: 12, fontWeight: FontWeight.w700),
                   ),
-                  if (_otpHint != null)
-                    Text(
-                      'Dev OTP: $_otpHint',
-                      style: const TextStyle(color: AppColors.lime, fontSize: 12, fontWeight: FontWeight.w700),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
+                ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: List.generate(6, (i) {

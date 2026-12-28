@@ -202,6 +202,13 @@ window.updateVenueStatus = async (id, status) => {
   await loadAllData();
 };
 
+window.deleteVenue = async (id, name) => {
+  if (!confirm(`Permanently delete venue "${name}"? This cannot be undone.`)) return;
+  await api(`/admin/venues/${id}`, { method: 'DELETE' });
+  state.selectedVenueId = null;
+  await loadAllData();
+};
+
 window.updatePayoutStatus = async (userId, status) => {
   await api(`/admin/users/${userId}/payout-status`, { method: 'PATCH', body: JSON.stringify({ status }) });
   await loadAllData();
@@ -351,9 +358,10 @@ function renderApprovals() {
             Pin Status: ${sel.pinMismatchFlag ? 'Flagged >500m mismatch from live GPS' : 'Verified at venue gate'}
           </p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-primary" onclick="updateVenueStatus('${sel.id}','approved')">Approve</button>
+            <button class="btn btn-primary" onclick="updateVenueStatus('${sel.id}','approved')">Accept &amp; Approve</button>
             <button class="btn btn-amber" onclick="updateVenueStatus('${sel.id}','pending')">Request Re-Pin</button>
-            <button class="btn btn-danger" onclick="updateVenueStatus('${sel.id}','suspended')">Reject</button>
+            <button class="btn btn-outline" onclick="updateVenueStatus('${sel.id}','suspended')">Suspend</button>
+            <button class="btn btn-danger" onclick="deleteVenue('${sel.id}','${sel.name.replace(/'/g, '')}')">Delete</button>
           </div>
         ` : '<p style="color:var(--muted);font-size:13px;">Select a venue from the left table to inspect its satellite gate pin.</p>'}
       </div>

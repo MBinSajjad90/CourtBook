@@ -149,6 +149,38 @@ class ProfileScreen extends StatelessWidget {
               );
             },
           ),
+          _menuTile(
+            icon: Icons.dns_rounded,
+            color: AppColors.purple,
+            title: 'Backend Server URL',
+            onTap: () {
+              final ctrl = TextEditingController(text: CourtBookApi.instance.baseUrl);
+              showDialog(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  backgroundColor: AppColors.surface,
+                  title: const Text('Backend Server URL'),
+                  content: TextField(
+                    controller: ctrl,
+                    decoration: const InputDecoration(hintText: 'http://192.168.100.3:4000/api/v1'),
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                    ElevatedButton(
+                      onPressed: () {
+                        CourtBookApi.instance.baseUrl = ctrl.text.trim().replaceAll(RegExp(r'/$'), '');
+                        Navigator.pop(ctx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Updated Server URL: ${CourtBookApi.instance.baseUrl}')),
+                        );
+                      },
+                      child: const Text('Save'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
           const SizedBox(height: 18),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(

@@ -79,6 +79,20 @@ adminRouter.patch('/venues/:id/status', async (req, res) => {
   }
 });
 
+/** DELETE /api/v1/admin/venues/:id — Permanently delete a venue request from Supabase (W03) */
+adminRouter.delete('/venues/:id', async (req, res) => {
+  try {
+    const { rows } = await db().query(
+      `DELETE FROM venues WHERE id = $1 RETURNING id, name`,
+      [req.params.id],
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Venue not found' });
+    return res.json({ message: `Venue "${rows[0].name}" deleted permanently`, venue: rows[0] });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Database error' });
+  }
+});
+
 /** PATCH /api/v1/admin/users/:id/payout-status — Verify Owner Payout Account (W04) */
 adminRouter.patch('/users/:id/payout-status', async (req, res) => {
   const status = req.body?.status;

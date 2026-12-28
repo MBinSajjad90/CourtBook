@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/data/mock_venues.dart';
 import '../../core/models/venue.dart';
 import '../../core/services/api_client.dart';
 import 'active_devices_screen.dart';
 import 'edit_venue_screen.dart';
 import 'manage_slots_screen.dart';
 import 'owner_inbox_screen.dart';
+import 'owner_onboarding_screen.dart';
 import 'register_venue_wizard_screen.dart';
 import 'rent_banner_screen.dart';
 
-/// Screen 16: Owner Dashboard (Blueprint v2.0 Page 15)
+/// Screen 16: Live Supabase Owner Dashboard (NO dummy venues)
 class OwnerDashboardScreen extends StatefulWidget {
   const OwnerDashboardScreen({super.key});
 
@@ -19,17 +19,26 @@ class OwnerDashboardScreen extends StatefulWidget {
 }
 
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
-  Venue _selectedVenue = CourtBookData.venues.first;
+  List<Map<String, dynamic>> _ownerVenues = [];
+  int _selectedIndex = 0;
+  bool _loading = true;
 
-  static const _weekBars = [
-    ('M', 0.45),
-    ('T', 0.60),
-    ('W', 0.52),
-    ('T', 0.72),
-    ('F', 0.90),
-    ('S', 1.00),
-    ('S', 0.82),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadOwnerVenues();
+  }
+
+  Future<void> _loadOwnerVenues() async {
+    setState(() => _loading = true);
+    final list = await CourtBookApi.instance.fetchOwnerVenues();
+    if (!mounted) return;
+    setState(() {
+      _ownerVenues = list;
+      _selectedIndex = 0;
+      _loading = false;
+    });
+  }
 
   Widget _kpi(String title, String value, Color color) {
     return Expanded(
@@ -45,7 +54,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           children: [
             Text(title, style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
             const SizedBox(height: 6),
-            Text(value, style: TextStyle(color: color, fontSize: 22, fontWeight: FontWeight.w900)),
+            Text(value, style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w900)),
           ],
         ),
       ),
@@ -83,8 +92,14 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final ownerName = CourtBookApi.instance.userName.isEmpty
-        ? 'Ahmed'
+        ? 'Owner'
         : CourtBookApi.instance.userName.split(' ').first;
+
+    final hasVenues = _ownerVenues.isNotEmpty;
+    final currentRaw = hasVenues ? _ownerVenues[_selectedIndex] : null;
+    final Venue? currentVenue =
+        currentRaw != null ? CourtBookApi.instance.venueFromJson(currentRaw) : null;
+    final currentStatus = (currentRaw?['status']?.toString() ?? 'pending').toUpperCase();
 
     return Scaffold(
       appBar: AppBar(
@@ -93,184 +108,211 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           children: [
             Text('Salam, $ownerName', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19)),
             const Text(
-              'Owner Mode • Viewing from Home',
+              'Owner Mode • Live Supabase Sync',
               style: TextStyle(fontSize: 11.5, color: AppColors.lime, fontWeight: FontWeight.w600),
             ),
           ],
         ),
         actions: [
+          if (currentVenue != null)
+            IconButton(
+              tooltip: 'Edit Venue & Photos',
+              icon: const Icon(Icons.edit_outlined, color: AppColors.lime),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => EditVenueScreen(venue: currentVenue)),
+                );
+              },
+            ),
           IconButton(
-            tooltip: 'Edit Venue & Photos',
-            icon: const Icon(Icons.edit_outlined, color: AppColors.lime),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => EditVenueScreen(venue: _selectedVenue)),
-              );
-            },
+            tooltip: 'Refresh',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: _loadOwnerVenues,
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // Venue selector dropdown
-          DropdownButtonFormField<Venue>(
-            initialValue: _selectedVenue,
-            dropdownColor: AppColors.surface,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.storefront_rounded, color: AppColors.primary),
-            ),
-            items: CourtBookData.venues
-                .map((v) => DropdownMenuItem(value: v, child: Text('${v.name} (${v.area})')))
-                .toList(),
-            onChanged: (v) {
-              if (v != null) setState(() => _selectedVenue = v);
-            },
-          ),
-          const SizedBox(height: 14),
-          // 2x2 KPI Grid
-          Row(
-            children: [
-              _kpi('Profile Views', '1,240', Colors.white),
-              const SizedBox(width: 10),
-              _kpi('Get Number', '86', AppColors.blue),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _kpi('Player Chats', '42', AppColors.purple),
-              const SizedBox(width: 10),
-              _kpi('Fees Received', 'Rs 38k', AppColors.lime),
-            ],
-          ),
-          const SizedBox(height: 16),
-          // This Week Bar Chart (M T W T F S S)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.surface2),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Text('This Week', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
-                    Spacer(),
-                    Text(
-                      '+18% bookings',
-                      style: TextStyle(color: AppColors.primary, fontSize: 12, fontWeight: FontWeight.w700),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  height: 108,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: _weekBars.map((entry) {
-                      final isPeak = entry.$2 >= 0.9;
-                      return Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _loadOwnerVenues,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (!hasVenues) ...[
+                    Container(
+                      padding: const EdgeInsets.all(22),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.primary),
+                      ),
+                      child: Column(
                         children: [
-                          Container(
-                            width: 26,
-                            height: 76 * entry.$2,
-                            decoration: BoxDecoration(
-                              color: isPeak ? AppColors.lime : AppColors.primary,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
+                          const Icon(Icons.storefront_rounded, color: AppColors.lime, size: 46),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Upload Your First Court (100% FREE)',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                           ),
                           const SizedBox(height: 6),
-                          Text(
-                            entry.$1,
-                            style: const TextStyle(
-                              color: AppColors.textMuted,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
+                          const Text(
+                            'Answer a few quick owner questions, verify your payout account, and submit your court. Your request will appear in the CourtBook Web Admin Portal for instant approval.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: AppColors.textMuted, fontSize: 13, height: 1.45),
+                          ),
+                          const SizedBox(height: 18),
+                          ElevatedButton.icon(
+                            onPressed: () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => const OwnerOnboardingScreen()),
+                              );
+                              _loadOwnerVenues();
+                            },
+                            icon: const Icon(Icons.add_business_rounded),
+                            label: const Text('Start Owner Setup & Upload Court'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else ...[
+                    DropdownButtonFormField<int>(
+                      initialValue: _selectedIndex,
+                      dropdownColor: AppColors.surface,
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.storefront_rounded, color: AppColors.primary),
+                      ),
+                      items: List.generate(
+                        _ownerVenues.length,
+                        (i) => DropdownMenuItem(
+                          value: i,
+                          child: Text(
+                            '${_ownerVenues[i]['name']} (${_ownerVenues[i]['status']})',
+                          ),
+                        ),
+                      ),
+                      onChanged: (i) {
+                        if (i != null) setState(() => _selectedIndex = i);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: currentStatus == 'APPROVED'
+                            ? AppColors.primary.withValues(alpha: 0.16)
+                            : AppColors.amber.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: currentStatus == 'APPROVED' ? AppColors.primary : AppColors.amber,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            currentStatus == 'APPROVED'
+                                ? Icons.verified_rounded
+                                : Icons.hourglass_top_rounded,
+                            color: currentStatus == 'APPROVED' ? AppColors.primary : AppColors.amber,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              currentStatus == 'APPROVED'
+                                  ? 'Status: APPROVED & Live to Nearby Players'
+                                  : 'Status: $currentStatus — Waiting for Web Admin Approval',
+                              style: TextStyle(
+                                color: currentStatus == 'APPROVED' ? AppColors.lime : AppColors.amber,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5,
+                              ),
                             ),
                           ),
                         ],
-                      );
-                    }).toList(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          // Two Primary Side-by-Side CTAs: Manage Slots (Emerald) + Promote (Amber)
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => ManageSlotsScreen(venue: _selectedVenue)),
-                    );
-                  },
-                  icon: const Icon(Icons.grid_view_rounded, size: 18),
-                  label: const Text('Manage Slots'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.amber,
-                    foregroundColor: AppColors.background,
-                  ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => RentBannerScreen(
-                          venueId: _selectedVenue.id,
-                          venueName: _selectedVenue.name,
-                        ),
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.campaign_rounded, size: 18),
-                  label: const Text('Promote'),
-                ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        _kpi('Courts Listed', '${currentVenue!.noOfCourts}', Colors.white),
+                        const SizedBox(width: 10),
+                        _kpi('Hourly Rate', 'Rs ${currentVenue.hourlyPkr}', AppColors.lime),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ManageSlotsScreen(venue: currentVenue),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.grid_view_rounded, size: 18),
+                            label: const Text('Manage Slots'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.amber,
+                              foregroundColor: AppColors.background,
+                            ),
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => RentBannerScreen(
+                                    venueId: currentVenue.id,
+                                    venueName: currentVenue.name,
+                                  ),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.campaign_rounded, size: 18),
+                            label: const Text('Promote'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      _quickAction('+ Add Court', Icons.add_business_rounded, AppColors.primary, () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const RegisterVenueWizardScreen()),
+                        );
+                        _loadOwnerVenues();
+                      }),
+                      const SizedBox(width: 8),
+                      _quickAction('Chat Inbox', Icons.forum_rounded, AppColors.purple, () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const OwnerInboxScreen()),
+                        );
+                      }),
+                      const SizedBox(width: 8),
+                      _quickAction('Devices', Icons.devices_rounded, AppColors.lime, () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ActiveDevicesScreen()),
+                        );
+                      }),
+                    ],
+                  ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          // Quick Links
-          Row(
-            children: [
-              _quickAction('+ Add Court', Icons.add_business_rounded, AppColors.primary, () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const RegisterVenueWizardScreen()),
-                );
-              }),
-              const SizedBox(width: 8),
-              _quickAction('Chat Inbox', Icons.forum_rounded, AppColors.purple, () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const OwnerInboxScreen()),
-                );
-              }),
-              const SizedBox(width: 8),
-              _quickAction('Devices (2)', Icons.devices_rounded, AppColors.lime, () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ActiveDevicesScreen()),
-                );
-              }),
-            ],
-          ),
-        ],
-      ),
+            ),
     );
   }
 }

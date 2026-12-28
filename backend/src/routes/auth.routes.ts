@@ -14,21 +14,92 @@ const requestOtpSchema = z.object({
   phone: z.string().min(10).max(20),
 });
 
-authRouter.post('/request-otp', (req, res) => {
+authRouter.post('/request-otp', async (req, res) => {
   const parsed = requestOtpSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-  const code = '123456';
-  otpCodes.set(`login:${parsed.data.phone}`, {
+  const { phone } = parsed.data;
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const authToken = process.env.TWILIO_AUTH_TOKEN;
+  const fromNum = process.env.TWILIO_FROM_NUMBER;
+  const hasTwilio = Boolean(sid && authToken && fromNum);
+
+  const code = hasTwilio
+    ? String(Math.floor(100000 + Math.random() * 900000))
+    : '123456';
+
+  otpCodes.set(`login:${phone}`, {
     code,
     expiresAt: Date.now() + 5 * 60 * 1000,
   });
 
+  if (hasTwilio) {
+    try {
+      const auth = Buffer.from(`${sid}:${authToken}`).toString('base64');
+      const params = new URLSearchParams({
+        To: phone,
+        From: fromNum!,
+        Body: `Your CourtBook verification code is ${code}. Valid for 5 minutes.`,
+      });
+      const twRes = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${auth}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: params.toString(),
+      });
+      if (!twRes.ok) {
+        const errText = await twRes.text();
+        return res.status(502).json({ error: `SMS delivery failed: ${errText}` });
+      }
+      return res.json({
+        message: 'Real SMS OTP sent to your mobile number',
+        phone,
+        smsSent: true,
+      });
+    } catch (err) {
+      return res.status(502).json({
+        error: `SMS provider error: ${err instanceof Error ? err.message : 'Unknown'}`,
+      });
+    }
+  }
+
   return res.json({
-    message: 'OTP sent successfully',
-    phone: parsed.data.phone,
+    message: 'Dev OTP generated (add Twilio keys in backend/.env for real SMS)',
+    phone,
+    smsSent: false,
     devOtpHint: process.env.NODE_ENV === 'production' ? undefined : code,
   });
+});
+
+/** POST /api/v1/auth/upgrade-owner — Upgrades a Player account to Owner Mode and returns fresh JWT */
+authRouter.post('/upgrade-owner', requireAuth, async (req, res) => {
+  const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
+  const city = typeof req.body?.city === 'string' ? req.body.city.trim() : '';
+  try {
+    const { rows } = await db().query(
+      `UPDATE users
+       SET role = CASE WHEN role = 'admin' THEN 'admin' ELSE 'owner' END,
+           full_name = CASE WHEN $1 <> '' THEN $1 ELSE full_name END,
+           city = CASE WHEN $2 <> '' THEN $2 ELSE city END
+       WHERE id = $3
+       RETURNING id, phone, full_name AS "fullName", role, city,
+                 payout_otp_verified AS "payoutOtpVerified",
+                 payout_admin_status AS "payoutAdminStatus"`,
+      [fullName, city, req.auth!.userId],
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'User not found' });
+    const user = rows[0];
+    const token = signToken({
+      userId: user.id,
+      sessionId: req.auth!.sessionId,
+      role: user.role as UserRole,
+    });
+    return res.json({ message: 'Switched to Owner Mode', token, user });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Database error' });
+  }
 });
 
 const verifyOtpSchema = z.object({

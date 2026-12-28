@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CourtBook — Complete Web Admin Panel</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- W01: Secure Admin Login -->
+  <div id="loginView" class="login-wrap">
+    <div class="login-grid">
+      <div class="login-brand">
+        <h1>Control<br/><span>Everything</span><br/>A to Z.</h1>
+        <p>CourtBook Admin Portal — "Find your court, Book your game"</p>
+        <p style="font-size:13px; color:#94a3b8; margin-top:8px;">
+          Approve venues, inspect satellite GPS pin mismatches, verify owner payout accounts,
+          schedule Home Screen Banners, audit Pay Fee transactions, and publish offline Sports Laws.
+        </p>
+      </div>
+      <div class="login-card">
+        <h2>CourtBook Admin</h2>
+        <p class="sub">OTP-Protected Administrator Login</p>
+        <label>Backend API Base URL</label>
+        <input id="apiBaseInput" value="http://localhost:4000/api/v1" />
+        <label>Admin Mobile Number</label>
+        <input id="adminPhone" value="+923000000001" />
+        <button id="sendOtpBtn" class="btn btn-primary btn-full">Send Admin OTP</button>
+        <div id="otpBox" class="hidden" style="margin-top:12px;">
+          <label>6-Digit OTP (Dev: 123456)</label>
+          <input id="adminOtp" value="123456" />
+          <button id="verifyOtpBtn" class="btn btn-primary btn-full">Secure Login</button>
+        </div>
+        <p id="loginMsg" style="font-size:12px; color:#ef4444; margin-top:10px;"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Admin App Shell (W02 - W10) -->
+  <div id="adminShell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="brand-box">
+        <div class="logo">CourtBook</div>
+        <div class="tag">Admin Panel (A-to-Z)</div>
+      </div>
+      <button class="nav-item active" data-view="dashboard">W02 · Dashboard</button>
+      <button class="nav-item" data-view="approvals">W03 · Venue Approvals</button>
+      <button class="nav-item" data-view="payouts">W04 · Payout Accounts</button>
+      <button class="nav-item" data-view="users">W05 · Users &amp; Devices</button>
+      <button class="nav-item" data-view="reports">W06 · Reports &amp; Chat</button>
+      <button class="nav-item" data-view="banners">W07 · Banner Scheduler</button>
+      <button class="nav-item" data-view="fees">W08 · Pay Fee Ledger</button>
+      <button class="nav-item" data-view="laws">W09 · Sports Laws CMS</button>
+      <button class="nav-item" data-view="metaAds">W10 · Meta Ads <span class="nav-badge">POST-MVP</span></button>
+      <div style="margin-top:auto; padding-top:16px;">
+        <button id="logoutBtn" class="btn btn-danger btn-full">Log Out</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <h2 id="viewTitle">Live KPI Dashboard</h2>
+        <div style="display:flex; gap:10px; align-items:center;">
+          <span id="apiStatusPill" class="api-pill">Connected to API</span>
+          <button id="refreshBtn" class="btn btn-outline">Refresh Data</button>
+        </div>
+      </div>
+      <div id="contentArea"></div>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

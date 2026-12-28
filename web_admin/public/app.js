@@ -349,10 +349,10 @@ function renderView() {
           Deferred until after MVP launch — allows court owners to request geo-targeted Meta ad campaigns managed by CourtBook.
         </p>
         <div class="kanban">
-          <div class="k-col"><h4>Requested</h4><div class="k-card"><strong>Goal Hub</strong><br/>Rs 15,000 • 7 days</div></div>
-          <div class="k-col"><h4>Designing</h4><div class="k-card"><strong>Night Nets</strong><br/>Rs 12,000 • 7 days</div></div>
-          <div class="k-col"><h4>Live on Meta</h4><div class="k-card"><strong>Star Indoor</strong><br/>Rs 20,000 • 14 days</div></div>
-          <div class="k-col"><h4>Completed</h4><div class="k-card"><strong>Shuttle Zone</strong><br/>Rs 15,000 • 7 days</div></div>
+          <div class="k-col"><h4>Requested</h4><p style="font-size:12px;color:var(--muted)">No requests yet</p></div>
+          <div class="k-col"><h4>Designing</h4><p style="font-size:12px;color:var(--muted)">Empty</p></div>
+          <div class="k-col"><h4>Live on Meta</h4><p style="font-size:12px;color:var(--muted)">Empty</p></div>
+          <div class="k-col"><h4>Completed</h4><p style="font-size:12px;color:var(--muted)">Empty</p></div>
         </div>
       </div>`;
   }

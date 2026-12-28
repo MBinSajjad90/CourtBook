@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { store } from '../db/store';
+import { db } from '../db/pg';
 import { UserRole } from '../types/models';
 
 export const JWT_SECRET = process.env.JWT_SECRET || 'courtbook_dev_secret_change_in_prod';
@@ -23,7 +23,7 @@ export function signToken(payload: AuthPayload): string {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: '30d' });
 }
 
-export function requireAuth(req: Request, res: Response, next: NextFunction): void {
+export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Missing Bearer token' });
@@ -31,12 +31,17 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   }
   try {
     const decoded = jwt.verify(header.slice(7), JWT_SECRET) as AuthPayload;
-    const session = store.sessions.find((s) => s.id === decoded.sessionId && !s.isRevoked);
-    if (!session) {
+    const { rows } = await db().query(
+      `SELECT id FROM user_sessions WHERE id = $1 AND user_id = $2 AND is_revoked = false`,
+      [decoded.sessionId, decoded.userId],
+    );
+    if (rows.length === 0) {
       res.status(401).json({ error: 'Device session was revoked. Please login again.' });
       return;
     }
-    session.lastActiveAt = new Date().toISOString();
+    await db().query(`UPDATE user_sessions SET last_active_at = NOW() WHERE id = $1`, [
+      decoded.sessionId,
+    ]);
     req.auth = decoded;
     next();
   } catch {

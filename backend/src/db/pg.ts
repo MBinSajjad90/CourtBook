@@ -10,6 +10,13 @@ export const pool: Pool | null = connectionString
     })
   : null;
 
+export function db(): Pool {
+  if (!pool) {
+    throw new Error('DATABASE_URL is not configured in backend/.env');
+  }
+  return pool;
+}
+
 export async function getDbHealth(): Promise<{
   connected: boolean;
   mode: string;

@@ -1,9 +1,14 @@
+import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { newId, store } from '../db/store';
+import { db } from '../db/pg';
 import { requireAuth, signToken } from '../middleware/auth';
+import { UserRole } from '../types/models';
 
 export const authRouter = Router();
+
+// Short-lived OTP memory store (5-minute TTL)
+const otpCodes = new Map<string, { code: string; expiresAt: number }>();
 
 const requestOtpSchema = z.object({
   phone: z.string().min(10).max(20),
@@ -13,8 +18,8 @@ authRouter.post('/request-otp', (req, res) => {
   const parsed = requestOtpSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-  const code = '123456'; // Dev OTP; replace with Firebase / SMS gateway in production
-  store.otpCodes.set(`login:${parsed.data.phone}`, {
+  const code = '123456';
+  otpCodes.set(`login:${parsed.data.phone}`, {
     code,
     expiresAt: Date.now() + 5 * 60 * 1000,
   });
@@ -37,68 +42,108 @@ const verifyOtpSchema = z.object({
   fcmToken: z.string().optional(),
 });
 
-/**
- * Verifies phone OTP and creates a NEW per-device session.
- * Existing sessions on other phones remain active (Owner at Home + Manager at Site).
- */
-authRouter.post('/verify-otp', (req, res) => {
+/** Verifies OTP against Supabase `users` + creates a per-device row in `user_sessions` */
+authRouter.post('/verify-otp', async (req, res) => {
   const parsed = verifyOtpSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
   const { phone, code, fullName, role, city, deviceLabel, deviceModel, fcmToken } = parsed.data;
-  const otpEntry = store.otpCodes.get(`login:${phone}`);
+  const otpEntry = otpCodes.get(`login:${phone}`);
   if (!otpEntry || otpEntry.code !== code || otpEntry.expiresAt < Date.now()) {
     return res.status(400).json({ error: 'Invalid or expired OTP' });
   }
-  store.otpCodes.delete(`login:${phone}`);
+  otpCodes.delete(`login:${phone}`);
 
-  let user = store.users.find((u) => u.phone === phone);
-  if (!user) {
-    user = {
-      id: newId(),
-      phone,
-      fullName: fullName || 'CourtBook User',
-      role: role || 'player',
-      city: city || 'Lahore',
-      payoutOtpVerified: false,
-      payoutAdminStatus: 'pending',
-      isSuspended: false,
-      createdAt: new Date().toISOString(),
-    };
-    store.users.push(user);
+  try {
+    let { rows } = await db().query(`SELECT * FROM users WHERE phone = $1`, [phone]);
+    let userRow = rows[0];
+
+    if (!userRow) {
+      const safeRole: UserRole = role === 'owner' ? 'owner' : 'player';
+      const inserted = await db().query(
+        `INSERT INTO users (phone, full_name, role, city)
+         VALUES ($1, $2, $3, $4)
+         RETURNING *`,
+        [phone, fullName || 'CourtBook User', safeRole, city || 'Lahore'],
+      );
+      userRow = inserted.rows[0];
+    }
+
+    if (userRow.is_suspended) {
+      return res.status(403).json({ error: 'Account suspended by Admin' });
+    }
+
+    const refreshHash = crypto.randomBytes(24).toString('hex');
+    const sessRes = await db().query(
+      `INSERT INTO user_sessions (user_id, device_label, device_model, refresh_hash, fcm_token)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, user_id, device_label, device_model, last_active_at, is_revoked, created_at`,
+      [userRow.id, deviceLabel, deviceModel || null, refreshHash, fcmToken || null],
+    );
+    const session = sessRes.rows[0];
+
+    const token = signToken({
+      userId: userRow.id,
+      sessionId: session.id,
+      role: userRow.role as UserRole,
+    });
+
+    return res.json({
+      token,
+      user: {
+        id: userRow.id,
+        phone: userRow.phone,
+        fullName: userRow.full_name,
+        role: userRow.role,
+        city: userRow.city,
+        payoutType: userRow.payout_type,
+        payoutAccountNo: userRow.payout_account_no,
+        payoutTitle: userRow.payout_title,
+        payoutOtpVerified: userRow.payout_otp_verified,
+        payoutAdminStatus: userRow.payout_admin_status,
+      },
+      session: {
+        id: session.id,
+        userId: session.user_id,
+        deviceLabel: session.device_label,
+        deviceModel: session.device_model,
+        lastActiveAt: session.last_active_at,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Database error' });
   }
-  if (user.isSuspended) return res.status(403).json({ error: 'Account suspended' });
-
-  const session = {
-    id: newId(),
-    userId: user.id,
-    deviceLabel,
-    deviceModel,
-    fcmToken,
-    lastActiveAt: new Date().toISOString(),
-    isRevoked: false,
-    createdAt: new Date().toISOString(),
-  };
-  store.sessions.push(session);
-
-  const token = signToken({ userId: user.id, sessionId: session.id, role: user.role });
-  return res.json({ token, user, session });
 });
 
-/** List all active logged-in mobile devices for the current user (Multi-Device Manager) */
-authRouter.get('/sessions', requireAuth, (req, res) => {
-  const active = store.sessions.filter((s) => s.userId === req.auth!.userId && !s.isRevoked);
-  return res.json({ count: active.length, sessions: active });
+/** List all active logged-in phones for this user (Owner at Home + Manager at Site) */
+authRouter.get('/sessions', requireAuth, async (req, res) => {
+  try {
+    const { rows } = await db().query(
+      `SELECT id, user_id AS "userId", device_label AS "deviceLabel",
+              device_model AS "deviceModel", last_active_at AS "lastActiveAt", created_at AS "createdAt"
+       FROM user_sessions
+       WHERE user_id = $1 AND is_revoked = false
+       ORDER BY last_active_at DESC`,
+      [req.auth!.userId],
+    );
+    return res.json({ count: rows.length, sessions: rows });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Database error' });
+  }
 });
 
 /** Remotely revoke a manager or old phone session */
-authRouter.delete('/sessions/:sessionId', requireAuth, (req, res) => {
-  const session = store.sessions.find(
-    (s) => s.id === req.params.sessionId && s.userId === req.auth!.userId,
-  );
-  if (!session) return res.status(404).json({ error: 'Session not found' });
-  session.isRevoked = true;
-  return res.json({ message: 'Device session revoked', sessionId: session.id });
+authRouter.delete('/sessions/:sessionId', requireAuth, async (req, res) => {
+  try {
+    const { rowCount } = await db().query(
+      `UPDATE user_sessions SET is_revoked = true WHERE id = $1 AND user_id = $2`,
+      [req.params.sessionId, req.auth!.userId],
+    );
+    if (!rowCount) return res.status(404).json({ error: 'Session not found' });
+    return res.json({ message: 'Device session revoked', sessionId: req.params.sessionId });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Database error' });
+  }
 });
 
 /** Mandatory Owner Payout Account Registration + OTP Verification */
@@ -108,41 +153,50 @@ const payoutRequestSchema = z.object({
   payoutTitle: z.string().min(2).max(100),
 });
 
-authRouter.post('/payout/request-otp', requireAuth, (req, res) => {
+authRouter.post('/payout/request-otp', requireAuth, async (req, res) => {
   const parsed = payoutRequestSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-  const user = store.users.find((u) => u.id === req.auth!.userId);
-  if (!user) return res.status(404).json({ error: 'User not found' });
+  try {
+    await db().query(
+      `UPDATE users
+       SET payout_type = $1, payout_account_no = $2, payout_title = $3,
+           payout_otp_verified = false, payout_admin_status = 'pending'
+       WHERE id = $4`,
+      [parsed.data.payoutType, parsed.data.payoutAccountNo, parsed.data.payoutTitle, req.auth!.userId],
+    );
 
-  user.payoutType = parsed.data.payoutType;
-  user.payoutAccountNo = parsed.data.payoutAccountNo;
-  user.payoutTitle = parsed.data.payoutTitle;
-  user.payoutOtpVerified = false;
-  user.payoutAdminStatus = 'pending';
-
-  const code = '654321';
-  store.otpCodes.set(`payout:${user.id}`, { code, expiresAt: Date.now() + 5 * 60 * 1000 });
-  return res.json({
-    message: 'Payout account OTP sent to verified owner phone',
-    devOtpHint: process.env.NODE_ENV === 'production' ? undefined : code,
-  });
+    const code = '654321';
+    otpCodes.set(`payout:${req.auth!.userId}`, { code, expiresAt: Date.now() + 5 * 60 * 1000 });
+    return res.json({
+      message: 'Payout account OTP sent to verified owner phone',
+      devOtpHint: process.env.NODE_ENV === 'production' ? undefined : code,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Database error' });
+  }
 });
 
-authRouter.post('/payout/verify-otp', requireAuth, (req, res) => {
+authRouter.post('/payout/verify-otp', requireAuth, async (req, res) => {
   const code = String(req.body?.code || '');
-  const user = store.users.find((u) => u.id === req.auth!.userId);
-  if (!user) return res.status(404).json({ error: 'User not found' });
-
-  const otp = store.otpCodes.get(`payout:${user.id}`);
+  const otp = otpCodes.get(`payout:${req.auth!.userId}`);
   if (!otp || otp.code !== code || otp.expiresAt < Date.now()) {
     return res.status(400).json({ error: 'Invalid or expired payout OTP' });
   }
-  store.otpCodes.delete(`payout:${user.id}`);
-  user.payoutOtpVerified = true;
-  return res.json({
-    message: 'Payout account verified by OTP; queued for Web Admin review',
-    payoutOtpVerified: true,
-    payoutAdminStatus: user.payoutAdminStatus,
-  });
+  otpCodes.delete(`payout:${req.auth!.userId}`);
+
+  try {
+    const { rows } = await db().query(
+      `UPDATE users SET payout_otp_verified = true WHERE id = $1
+       RETURNING payout_otp_verified, payout_admin_status`,
+      [req.auth!.userId],
+    );
+    return res.json({
+      message: 'Payout account verified by OTP; queued for Web Admin review',
+      payoutOtpVerified: rows[0]?.payout_otp_verified ?? true,
+      payoutAdminStatus: rows[0]?.payout_admin_status ?? 'pending',
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Database error' });
+  }
 });

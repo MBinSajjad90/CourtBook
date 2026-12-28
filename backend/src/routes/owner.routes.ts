@@ -1,13 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { distanceMeters, newId, store } from '../db/store';
+import { db } from '../db/pg';
 import { requireAuth, requireRole } from '../middleware/auth';
 
 export const ownerRouter = Router();
 ownerRouter.use(requireAuth, requireRole('owner', 'admin'));
 
 const createVenueSchema = z.object({
-  // Mandatory fields
   name: z.string().min(2).max(140),
   ownerName: z.string().min(2).max(100),
   contactPhone: z.string().min(10).max(20),
@@ -20,7 +19,6 @@ const createVenueSchema = z.object({
   baseHourlyPkr: z.number().int().min(100),
   sportType: z.string().min(2),
   surfaceType: z.string().min(2),
-  // Optional fields
   managerName: z.string().optional(),
   managerPhone: z.string().optional(),
   whatsappPhone: z.string().optional(),
@@ -40,101 +38,182 @@ const createVenueSchema = z.object({
   photos: z.array(z.string()).default([]),
 });
 
-/** POST /api/v1/owner/venues — Register a court (Free Forever) with Pin Mismatch Guard */
-ownerRouter.post('/venues', (req, res) => {
+/**
+ * POST /api/v1/owner/venues
+ * Persists Venue (PostGIS point + >500m pin mismatch check), VenueSport, and auto-generates today's slots!
+ */
+ownerRouter.post('/venues', async (req, res) => {
   const parsed = createVenueSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-  const owner = store.users.find((u) => u.id === req.auth!.userId);
-  if (!owner?.payoutOtpVerified) {
-    return res.status(400).json({
-      error: 'Please add and OTP-verify your Payout Account Number before registering a venue.',
+  try {
+    const ownerRes = await db().query(`SELECT payout_otp_verified FROM users WHERE id = $1`, [
+      req.auth!.userId,
+    ]);
+    if (!ownerRes.rows[0]?.payout_otp_verified) {
+      return res.status(400).json({
+        error: 'Please add and OTP-verify your Payout Account Number before registering a venue.',
+      });
+    }
+
+    const d = parsed.data;
+    const creatorLng = d.creatorLng ?? d.lng;
+    const creatorLat = d.creatorLat ?? d.lat;
+
+    const venueRes = await db().query(
+      `INSERT INTO venues (
+         owner_id, name, owner_name, manager_name, manager_phone, contact_phone, whatsapp_phone,
+         address_text, area_name, city, location, creator_gps, pin_mismatch_flag,
+         no_of_courts, base_hourly_pkr, court_length_ft, court_width_ft, court_height_ft,
+         has_floodlights, has_ups, loadshedding_hours, has_generator, generator_hourly_pkr,
+         has_camera, amenities, status
+       ) VALUES (
+         $1, $2, $3, $4, $5, $6, $7,
+         $8, $9, $10,
+         ST_SetSRID(ST_MakePoint($11, $12), 4326)::geography,
+         ST_SetSRID(ST_MakePoint($13, $14), 4326)::geography,
+         ST_Distance(
+           ST_SetSRID(ST_MakePoint($11, $12), 4326)::geography,
+           ST_SetSRID(ST_MakePoint($13, $14), 4326)::geography
+         ) > 500,
+         $15, $16, $17, $18, $19,
+         $20, $21, $22, $23, $24,
+         $25, $26::jsonb, 'pending'
+       )
+       RETURNING id, name, pin_mismatch_flag AS "pinMismatchFlag", status, created_at AS "createdAt"`,
+      [
+        req.auth!.userId,
+        d.name,
+        d.ownerName,
+        d.managerName || null,
+        d.managerPhone || null,
+        d.contactPhone,
+        d.whatsappPhone || d.contactPhone,
+        d.addressText,
+        d.areaName,
+        d.city,
+        d.lng,
+        d.lat,
+        creatorLng,
+        creatorLat,
+        d.noOfCourts,
+        d.baseHourlyPkr,
+        d.courtLengthFt ?? null,
+        d.courtWidthFt ?? null,
+        d.courtHeightFt ?? null,
+        d.hasFloodlights,
+        d.hasUps,
+        d.loadsheddingHours || null,
+        d.hasGenerator,
+        d.generatorHourlyPkr ?? null,
+        d.hasCamera,
+        JSON.stringify(d.amenities),
+      ],
+    );
+    const venue = venueRes.rows[0];
+
+    await db().query(
+      `INSERT INTO venue_sports (venue_id, sport_type, surface_type, court_count, hourly_pkr, sport_specs)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+      [venue.id, d.sportType, d.surfaceType, d.noOfCourts, d.baseHourlyPkr, JSON.stringify(d.sportSpecs)],
+    );
+
+    // Auto-create today's evening/night hourly slots (5 PM -> 11 PM) so 1-tap manager works immediately
+    for (let hour = 17; hour <= 23; hour++) {
+      const start = `${String(hour).padStart(2, '0')}:00`;
+      const end = `${String((hour + 1) % 24).padStart(2, '0')}:00`;
+      await db().query(
+        `INSERT INTO venue_slots (venue_id, sport_type, slot_date, start_time, end_time, status, price_pkr)
+         VALUES ($1, $2, CURRENT_DATE, $3, $4, 'free', $5)
+         ON CONFLICT DO NOTHING`,
+        [venue.id, d.sportType, start, end, d.baseHourlyPkr],
+      );
+    }
+
+    return res.status(201).json({
+      message: 'Venue saved in Supabase for Web Admin approval (100% Free Listing)',
+      pinMismatchFlag: venue.pinMismatchFlag,
+      venue,
     });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Database error' });
   }
-
-  const d = parsed.data;
-  let pinMismatchFlag = false;
-  if (d.creatorLat !== undefined && d.creatorLng !== undefined) {
-    const mismatchMeters = distanceMeters(d.lat, d.lng, d.creatorLat, d.creatorLng);
-    pinMismatchFlag = mismatchMeters > 500;
-  }
-
-  const venue = {
-    id: newId(),
-    ownerId: req.auth!.userId,
-    ...d,
-    pinMismatchFlag,
-    status: 'pending' as const,
-    isFeatured: false,
-    createdAt: new Date().toISOString(),
-  };
-  store.venues.push(venue);
-
-  return res.status(201).json({
-    message: 'Venue submitted for Web Admin approval (100% Free Listing)',
-    pinMismatchFlag,
-    venue,
-  });
 });
 
 const toggleSlotSchema = z.object({
-  slotId: z.string(),
+  slotId: z.string().uuid(),
   status: z.enum(['free', 'booked', 'deal', 'blocked']),
   discountPct: z.number().int().min(0).max(80).optional(),
 });
 
-/** PATCH /api/v1/owner/slots/toggle — 1-Tap Live Slot Board */
-ownerRouter.patch('/slots/toggle', (req, res) => {
+/** PATCH /api/v1/owner/slots/toggle — Live 1-Tap Slot Update in Supabase */
+ownerRouter.patch('/slots/toggle', async (req, res) => {
   const parsed = toggleSlotSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-  const slot = store.slots.find((s) => s.id === parsed.data.slotId);
-  if (!slot) return res.status(404).json({ error: 'Slot not found' });
+  try {
+    const slotRes = await db().query(
+      `SELECT s.id, v.owner_id FROM venue_slots s JOIN venues v ON v.id = s.venue_id WHERE s.id = $1`,
+      [parsed.data.slotId],
+    );
+    if (slotRes.rows.length === 0) return res.status(404).json({ error: 'Slot not found' });
+    if (slotRes.rows[0].owner_id !== req.auth!.userId && req.auth!.role !== 'admin') {
+      return res.status(403).json({ error: 'Not authorized for this venue' });
+    }
 
-  const venue = store.venues.find((v) => v.id === slot.venueId);
-  if (!venue || (venue.ownerId !== req.auth!.userId && req.auth!.role !== 'admin')) {
-    return res.status(403).json({ error: 'Not authorized for this venue' });
+    const updated = await db().query(
+      `UPDATE venue_slots
+       SET status = $1, discount_pct = COALESCE($2, discount_pct), updated_at = NOW()
+       WHERE id = $3
+       RETURNING id, venue_id AS "venueId", start_time AS "startTime", end_time AS "endTime",
+                 status, price_pkr AS "pricePkr", discount_pct AS "discountPct"`,
+      [parsed.data.status, parsed.data.discountPct ?? null, parsed.data.slotId],
+    );
+
+    return res.json({ message: 'Slot updated live in Supabase', slot: updated.rows[0] });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Database error' });
   }
-
-  slot.status = parsed.data.status;
-  if (parsed.data.discountPct !== undefined) {
-    slot.discountPct = parsed.data.discountPct;
-  }
-
-  return res.json({ message: 'Slot updated live', slot });
 });
 
-/** GET /api/v1/owner/venues/:id/analytics — Insights visible from Home & Site */
-ownerRouter.get('/venues/:id/analytics', (req, res) => {
-  const venue = store.venues.find((v) => v.id === req.params.id);
-  if (!venue) return res.status(404).json({ error: 'Venue not found' });
-  if (venue.ownerId !== req.auth!.userId && req.auth!.role !== 'admin') {
-    return res.status(403).json({ error: 'Not authorized' });
+/** GET /api/v1/owner/venues/:id/analytics — Real aggregated insights from Supabase */
+ownerRouter.get('/venues/:id/analytics', async (req, res) => {
+  try {
+    const vRes = await db().query(`SELECT id, name, owner_id FROM venues WHERE id = $1`, [req.params.id]);
+    if (vRes.rows.length === 0) return res.status(404).json({ error: 'Venue not found' });
+    if (vRes.rows[0].owner_id !== req.auth!.userId && req.auth!.role !== 'admin') {
+      return res.status(403).json({ error: 'Not authorized' });
+    }
+
+    const leadRes = await db().query(
+      `SELECT
+         COUNT(*) FILTER (WHERE event_type = 'view')::int AS views,
+         COUNT(*) FILTER (WHERE event_type = 'get_number')::int AS "getNumberTaps",
+         COUNT(*) FILTER (WHERE event_type = 'whatsapp')::int AS "whatsappTaps",
+         COUNT(*) FILTER (WHERE event_type = 'location')::int AS "getLocationTaps",
+         COUNT(*) FILTER (WHERE event_type = 'chat')::int AS "chatOpens"
+       FROM lead_events WHERE venue_id = $1`,
+      [req.params.id],
+    );
+    const feeRes = await db().query(
+      `SELECT COUNT(*)::int AS "feeSubmissions",
+              COALESCE(SUM(amount_pkr) FILTER (WHERE status = 'confirmed'), 0)::int AS "confirmedFeesPkr"
+       FROM fee_payments WHERE venue_id = $1`,
+      [req.params.id],
+    );
+
+    return res.json({
+      venueId: vRes.rows[0].id,
+      venueName: vRes.rows[0].name,
+      metrics: { ...leadRes.rows[0], ...feeRes.rows[0] },
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Database error' });
   }
-
-  const venueLeads = store.leads.filter((l) => l.venueId === venue.id);
-  const count = (t: string) => venueLeads.filter((l) => l.eventType === t).length;
-  const fees = store.feePayments.filter((f) => f.venueId === venue.id);
-
-  return res.json({
-    venueId: venue.id,
-    venueName: venue.name,
-    metrics: {
-      views: count('view'),
-      getNumberTaps: count('get_number'),
-      whatsappTaps: count('whatsapp'),
-      getLocationTaps: count('location'),
-      chatOpens: count('chat'),
-      feeSubmissions: fees.length,
-      confirmedFeesPkr: fees
-        .filter((f) => f.status === 'confirmed')
-        .reduce((acc, f) => acc + f.amountPkr, 0),
-    },
-  });
 });
 
 const bannerRentSchema = z.object({
-  venueId: z.string(),
+  venueId: z.string().uuid(),
   planType: z.enum(['weekly', 'monthly', 'custom']),
   amountPkr: z.number().int().min(1000),
   bannerImgUrl: z.string().url(),
@@ -143,31 +222,35 @@ const bannerRentSchema = z.object({
 });
 
 /** POST /api/v1/owner/banners — Optional Paid Home Screen Main Banner Rent */
-ownerRouter.post('/banners', (req, res) => {
+ownerRouter.post('/banners', async (req, res) => {
   const parsed = bannerRentSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-  const venue = store.venues.find((v) => v.id === parsed.data.venueId);
-  if (!venue || venue.ownerId !== req.auth!.userId) {
-    return res.status(404).json({ error: 'Venue not found for this owner' });
-  }
+  try {
+    const vRes = await db().query(`SELECT id, city, owner_id FROM venues WHERE id = $1`, [
+      parsed.data.venueId,
+    ]);
+    if (vRes.rows.length === 0 || vRes.rows[0].owner_id !== req.auth!.userId) {
+      return res.status(404).json({ error: 'Venue not found for this owner' });
+    }
 
-  const banner = {
-    id: newId(),
-    venueId: venue.id,
-    ownerId: req.auth!.userId,
-    venueName: venue.name,
-    planType: parsed.data.planType,
-    amountPkr: parsed.data.amountPkr,
-    bannerImgUrl: parsed.data.bannerImgUrl,
-    city: venue.city,
-    paymentMethod: parsed.data.paymentMethod,
-    paymentProof: parsed.data.paymentProof,
-    status: 'pending' as const,
-    impressions: 0,
-    clicks: 0,
-    createdAt: new Date().toISOString(),
-  };
-  store.banners.push(banner);
-  return res.status(201).json({ message: 'Home Banner rent request submitted for Admin approval', banner });
+    const bRes = await db().query(
+      `INSERT INTO banner_promotions (venue_id, owner_id, plan_type, amount_pkr, banner_img_url, city, payment_method, payment_proof, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
+       RETURNING *`,
+      [
+        parsed.data.venueId,
+        req.auth!.userId,
+        parsed.data.planType,
+        parsed.data.amountPkr,
+        parsed.data.bannerImgUrl,
+        vRes.rows[0].city,
+        parsed.data.paymentMethod,
+        parsed.data.paymentProof,
+      ],
+    );
+    return res.status(201).json({ message: 'Home Banner rent submitted for Admin approval', banner: bRes.rows[0] });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Database error' });
+  }
 });
